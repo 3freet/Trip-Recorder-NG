@@ -288,6 +288,84 @@ final class TripDb extends SQLiteOpenHelper {
         return out;
     }
 
+    // ---- the Share interface (read-only, paged by last_update_ms / ts) ---------------------------
+    /** Trips updated after {@code sinceMs}, oldest-updated first, at most {@code limit} rows. */
+    synchronized List<Trip> tripsSince(long sinceMs, int limit) {
+        List<Trip> out = new ArrayList<>();
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT " + COLS + " FROM trips WHERE last_update_ms>? ORDER BY last_update_ms,id LIMIT ?",
+                new String[]{String.valueOf(sinceMs), String.valueOf(limit)});
+        try {
+            while (c.moveToNext()) out.add(read(c));
+        } finally {
+            c.close();
+        }
+        return out;
+    }
+
+    /** A trip's points with ts greater than {@code afterTs}, ordered by ts (uses the points_trip index). */
+    synchronized List<double[]> pointsAfter(String tripId, long afterTs, int limit) {
+        List<double[]> out = new ArrayList<>();
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT ts,lat,lon,alt,gps_speed,car_speed,bearing,soc,elec FROM points "
+                        + "WHERE trip_id=? AND ts>? ORDER BY ts LIMIT ?",
+                new String[]{tripId, String.valueOf(afterTs), String.valueOf(limit)});
+        try {
+            while (c.moveToNext()) {
+                out.add(new double[]{c.getLong(0), c.getDouble(1), c.getDouble(2), c.getDouble(3),
+                        c.getDouble(4), dbl(c, 5), c.getDouble(6), dbl(c, 7), dbl(c, 8)});
+            }
+        } finally {
+            c.close();
+        }
+        return out;
+    }
+
+    synchronized long tripCount() { return count1("SELECT COUNT(*) FROM trips"); }
+
+    synchronized long pointCount() { return count1("SELECT COUNT(*) FROM points"); }
+
+    synchronized long eventCount() { return count1("SELECT COUNT(*) FROM events"); }
+
+    synchronized long chargeCount() { return count1("SELECT COUNT(*) FROM charges"); }
+
+    synchronized long chargePointCount() { return count1("SELECT COUNT(*) FROM charge_points"); }
+
+    private long count1(String sql) {
+        Cursor c = getReadableDatabase().rawQuery(sql, null);
+        try {
+            c.moveToFirst();
+            return c.getLong(0);
+        } finally {
+            c.close();
+        }
+    }
+
+    /** The largest last_update_ms over both trips and charges, 0 if there is neither. */
+    synchronized long newestUpdateMs() {
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT MAX(m) FROM (SELECT MAX(last_update_ms) AS m FROM trips "
+                        + "UNION ALL SELECT MAX(last_update_ms) FROM charges)", null);
+        try {
+            return c.moveToFirst() && !c.isNull(0) ? c.getLong(0) : 0;
+        } finally {
+            c.close();
+        }
+    }
+
+    /** Every trip and charge id that exists, as {kind, id} ("trip" or "charge"); lets a reader notice a deletion. */
+    synchronized List<String[]> ids() {
+        List<String[]> out = new ArrayList<>();
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT 'trip',id FROM trips UNION ALL SELECT 'charge',id FROM charges", null);
+        try {
+            while (c.moveToNext()) out.add(new String[]{c.getString(0), c.getString(1)});
+        } finally {
+            c.close();
+        }
+        return out;
+    }
+
     synchronized boolean exists(String tripId) {
         Cursor c = getReadableDatabase().rawQuery("SELECT 1 FROM trips WHERE id=? LIMIT 1",
                 new String[]{tripId});
@@ -375,6 +453,34 @@ final class TripDb extends SQLiteOpenHelper {
                 "SELECT " + CHARGE_COLS + " FROM charges ORDER BY start_ms DESC", null);
         try {
             while (c.moveToNext()) out.add(readCharge(c));
+        } finally {
+            c.close();
+        }
+        return out;
+    }
+
+    /** Charges updated after {@code sinceMs}, oldest-updated first, at most {@code limit} rows (the Share interface). */
+    synchronized List<Charge> chargesSince(long sinceMs, int limit) {
+        List<Charge> out = new ArrayList<>();
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT " + CHARGE_COLS + " FROM charges WHERE last_update_ms>? ORDER BY last_update_ms,id LIMIT ?",
+                new String[]{String.valueOf(sinceMs), String.valueOf(limit)});
+        try {
+            while (c.moveToNext()) out.add(readCharge(c));
+        } finally {
+            c.close();
+        }
+        return out;
+    }
+
+    /** A charge's points with ts greater than {@code afterTs}, ordered by ts (uses the charge_points_id index). */
+    synchronized List<double[]> chargePointsAfter(String chargeId, long afterTs, int limit) {
+        List<double[]> out = new ArrayList<>();
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT ts,soc,power FROM charge_points WHERE charge_id=? AND ts>? ORDER BY ts LIMIT ?",
+                new String[]{chargeId, String.valueOf(afterTs), String.valueOf(limit)});
+        try {
+            while (c.moveToNext()) out.add(new double[]{c.getLong(0), dbl(c, 1), dbl(c, 2)});
         } finally {
             c.close();
         }

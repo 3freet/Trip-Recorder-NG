@@ -502,3 +502,5 @@ Up to %d km/h	До %d км/ч
 Turn off daytime running lights when parked	Выключать дневные ходовые огни на стоянке
 Switched back on as soon as the car is no longer in P.	Включаются снова, как только автомобиль выходит из режима P.
 Turned off while the gearbox is in P, and switched back on as soon as it is not. The gearbox position is read through the Vehicle data link.	Огни выключены, пока коробка передач в положении P, и включаются снова, как только это не так. Положение коробки передач считывается через «Канал данных автомобиля».
+Share trip data with the shell user	Делиться данными поездок с пользователем shell
+This switch turns on an interface through which the shell user (adb shell) on this head unit can read the trip and charging data the app has recorded, routes included. Nothing is sent over the network.	Этот переключатель включает интерфейс, через который пользователь shell (adb shell) на этом головном устройстве может читать данные о поездках и зарядках, записанные приложением, включая маршруты. Ничего не отправляется по сети.

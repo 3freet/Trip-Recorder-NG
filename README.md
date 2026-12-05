@@ -432,6 +432,19 @@ socket protected by a random token. Trips then get battery used, consumption and
   "Revoke debugging authorizations" in the car's developer options, if the unit has it, clears that.
 - Source: `AdbKey`, `AdbLoopback`, `Helper`, `HelperVehicle`, `HelperLauncher`, `Prefs`.
 
+## Share trip data with the shell user (optional, OFF by default)
+The Setting > Backup and export > "Share trip data with the shell user" switch turns on a read-only
+content provider (`ShareProvider`, authority `org.triprecorderng.share`) that a program running as the
+car's own shell user (`adb shell`, uid 2000) can query to read every trip and charging session this app
+has recorded, routes included. Nothing is sent over the network; this only answers a local query from
+the same head unit.
+
+- Off by default. While off, or for any caller that is not the shell user, every query is refused.
+- Read-only: there is no way to add, change or delete anything through it.
+- The full contract (every path, parameter and column) is documented in
+  [docs/share-provider.md](docs/share-provider.md).
+- Source: `ShareProvider`, `ShareQuery`, `Prefs`.
+
 ## Tested on the head unit (DiLink 5.1, 2026-10-04)
 - Vehicle data link: enabled from Setting, helper started over loopback ADB, `bind: ok`, recorder switched to
   "BYD API via helper": ignition (power level 2), battery %, energy counter and odometer are read; trips run

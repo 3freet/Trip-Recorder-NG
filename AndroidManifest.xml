@@ -58,6 +58,13 @@
             android:exported="false"
             android:grantUriPermissions="true" />
 
+        <!-- read-only trip/charging data for the shell user (adb shell) on this head unit; the access rule
+             (shell uid only, and only once the Setting switch is on) is checked in code, not here -->
+        <provider
+            android:name=".ShareProvider"
+            android:authorities="org.triprecorderng.share"
+            android:exported="true" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

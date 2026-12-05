@@ -502,3 +502,5 @@ Up to %d km/h	حتى %d كم/س
 Turn off daytime running lights when parked	إيقاف أضواء النهار عند التوقف
 Switched back on as soon as the car is no longer in P.	تعاد إضاءتها فور خروج السيارة من وضع P.
 Turned off while the gearbox is in P, and switched back on as soon as it is not. The gearbox position is read through the Vehicle data link.	تُطفأ أضواء النهار ما دام ناقل الحركة في وضع P، وتعاد إضاءتها فور خروجه من هذا الوضع. تُقرأ وضعية ناقل الحركة عبر رابط بيانات المركبة.
+Share trip data with the shell user	مشاركة بيانات الرحلات مع مستخدم shell
+This switch turns on an interface through which the shell user (adb shell) on this head unit can read the trip and charging data the app has recorded, routes included. Nothing is sent over the network.	يؤدي تفعيل هذا الخيار إلى تشغيل واجهة يستطيع من خلالها مستخدم shell (عبر adb shell) في وحدة الشاشة هذه قراءة بيانات الرحلات والشحن التي سجّلها التطبيق، بما في ذلك المسارات. لا يُرسَل أي شيء عبر الشبكة.

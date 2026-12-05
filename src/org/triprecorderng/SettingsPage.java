@@ -318,7 +318,19 @@ final class SettingsPage {
                         host.exportCsv();
                     }
                 });
-        section(into, L.t("Backup and export"), auto, now, restore, export);
+        Kit.SwitchView shareSwitch = new Kit.SwitchView(c);
+        shareSwitch.setOn(Prefs.shareShell(c));
+        Kit.Row share = toggle(L.t("Share trip data with the shell user"),
+                L.t("This switch turns on an interface through which the shell user (adb shell) on this head "
+                        + "unit can read the trip and charging data the app has recorded, routes included. "
+                        + "Nothing is sent over the network."),
+                shareSwitch, new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        Prefs.setShareShell(c, !Prefs.shareShell(c));
+                        host.rebuildSoon();
+                    }
+                });
+        section(into, L.t("Backup and export"), auto, now, restore, export, share);
     }
 
     // ---- keeping the live rows current ------------------------------------------------------------------

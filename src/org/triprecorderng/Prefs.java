@@ -259,6 +259,18 @@ final class Prefs {
         sp(c).edit().putBoolean("record_route", on).apply();
     }
 
+    /**
+     * Whether {@link ShareProvider} answers the shell user's (adb shell) read-only queries for the trip and
+     * charging data this app has recorded, routes included. Off by default.
+     */
+    static boolean shareShell(Context c) {
+        return sp(c).getBoolean("share_shell", false);
+    }
+
+    static void setShareShell(Context c, boolean on) {
+        sp(c).edit().putBoolean("share_shell", on).apply();
+    }
+
     // ---- energy prices for the cost calculator: what the user typed, NaN if nothing (Cost applies defaults) ----
     static double elecPriceSet(Context c) {
         return price(c, "price_elec");
