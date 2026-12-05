@@ -45,7 +45,10 @@ import java.util.Map;
  * <li>{@code info} &ndash; one row: {@code schema} (int), {@code app_version} (text, this build's version name),
  *     {@code trips}, {@code charges}, {@code points}, {@code charge_points}, {@code events} (int, row counts),
  *     {@code newest_update_ms} (int, the largest {@code last_update_ms} over trips and charges, 0 if there is
- *     neither), {@code recording} (0/1, whether a trip is open right now), {@code computed_ms} (int, see below).
+ *     neither), {@code recording} (0/1, whether a trip is open right now), {@code computed_ms} (int, see below),
+ *     {@code cost_shown} (0/1, {@link Cost#enabled}: whether the app shows a cost at all; a reader should hide
+ *     {@code cost_total} / {@code cost_driving} / {@code cost_electric} / {@code cost_fuel} / charges' {@code cost}
+ *     the same way while this is 0).
  * <li>{@code trips?since=<ms>&limit=<n>} &ndash; trips with {@code last_update_ms} greater than {@code since}
  *     (default 0), ordered by {@code last_update_ms} then {@code id}, at most {@code limit} rows (default 500, at
  *     most 1000). A trip still being recorded is included, and is answered again, with a later
@@ -97,6 +100,8 @@ import java.util.Map;
  * Efficiency chart's bars, see {@code speed_bands}, numbers joined by commas with an empty place for a band with
  * no value, null where the chart shows none). The last four need every point of the trip, so they are worked out
  * once, when the trip ends (null until then, and for a trip still being recorded), not at every query.
+ * {@code cost_electric} ({@link Cost#elec}), {@code cost_fuel} ({@link Cost#fuel}): the trip page's "Electricity
+ * cost" / "Fuel cost", null where the page shows neither (see {@code info.cost_shown}).
  *
  * <h3>Columns of a charge row</h3>
  * Raw: {@code id}, {@code start_ms}, {@code end_ms}, {@code last_update_ms}, {@code ended}, {@code soc_start_pct},
@@ -234,10 +239,10 @@ public final class ShareProvider extends ContentProvider {
             version = "";
         }
         MatrixCursor c = new MatrixCursor(new String[]{"schema", "app_version", "trips", "charges", "points",
-                "charge_points", "events", "newest_update_ms", "recording", "computed_ms"}, 1);
+                "charge_points", "events", "newest_update_ms", "recording", "computed_ms", "cost_shown"}, 1);
         c.addRow(new Object[]{SCHEMA, version, db.tripCount(), db.chargeCount(), db.pointCount(),
                 db.chargePointCount(), db.eventCount(), db.newestUpdateMs(), db.lastOpen() != null ? 1 : 0,
-                Prefs.computedMs(ctx())});
+                Prefs.computedMs(ctx()), Cost.enabled(ctx()) ? 1 : 0});
         return c;
     }
 
@@ -257,7 +262,7 @@ public final class ShareProvider extends ContentProvider {
             // computed, worked out here from the same stored data a reader would otherwise have to copy the
             // app's rules to get
             "score", "advice", "distance_source", "seconds_above_100", "climb_m", "descent_m",
-            "kwh_per_100km_by_band"};
+            "kwh_per_100km_by_band", "cost_electric", "cost_fuel"};
 
     private Cursor trips(Uri uri) {
         long since = ShareQuery.parseSince(uri.getQueryParameter("since"));
@@ -282,7 +287,7 @@ public final class ShareProvider extends ContentProvider {
                     num(Cost.total(t, ctx)), num(Cost.driving(t, ctx)), currency,
                     num(Stats.score(t)), String.join(",", Advice.codesForTrip(t)),
                     ShareQuery.distanceSource(t.journeyAcc), num(t.secondsAbove100), num(t.climbM),
-                    num(t.descentM), t.bandKwh});
+                    num(t.descentM), t.bandKwh, num(Cost.elec(t, ctx)), num(Cost.fuel(t, ctx))});
         }
         return c;
     }

@@ -91,8 +91,8 @@ build with different logic for them takes effect immediately. `seconds_above_100
 trip has them, a later build does not redo them, so a logic change to those four only reaches a trip that did
 not have them yet when that build first ran.
 
-`computed_ms`, `advice_types`, `speed_bands` and the new `trips` columns below only add to the contract -- nothing
-existing changed meaning or went away -- so `schema` (in `info`) stays 1.
+`computed_ms`, `cost_shown`, `advice_types`, `speed_bands` and the new `trips` columns below only add to the
+contract -- nothing existing changed meaning or went away -- so `schema` (in `info`) stays 1.
 
 ## Left out on purpose
 
@@ -121,6 +121,7 @@ below.
 | `newest_update_ms` | int | The largest `last_update_ms` over trips and charges, 0 if there is neither. |
 | `recording` | int | 1 while a trip is open right now, else 0. |
 | `computed_ms` | int | See above. |
+| `cost_shown` | int (0/1) | Whether the app shows a cost at all (`Cost.enabled`). While 0, a reader should hide `cost_total` / `cost_driving` / `cost_electric` / `cost_fuel` and a charge's `cost` the same way the app does. |
 
 ### `trips`
 
@@ -174,6 +175,12 @@ Computed, exactly as the trip's own pages in the app show them (`Trip`, `TripEne
 | `seconds_above_100` | real | Seconds spent above 100 km/h. Null under 2 recorded points. |
 | `climb_m`, `descent_m` | real | The Elevation chart's summary: total climb and descent from the smoothed altitude, changes under 3 m ignored. Null without altitude. |
 | `kwh_per_100km_by_band` | text | The Efficiency chart's bars: kWh per 100 km for each speed band, numbers joined by commas in the order of `speed_bands`, an empty place where a band has no value. Null where the chart shows none. |
+| `cost_electric` | real | The trip page's "Electricity cost" (`Cost.elec`). Null where the page shows none. |
+| `cost_fuel` | real | The trip page's "Fuel cost" (`Cost.fuel`). Null where the page shows none. |
+
+`cost_total`, `cost_driving`, `cost_electric`, `cost_fuel` and a charge's `cost` all go by `info.cost_shown`: hide
+them the same way the app does while it is 0 (today it never is, but the column exists so a reader does not have
+to assume that stays true).
 
 `seconds_above_100`, `climb_m`, `descent_m` and `kwh_per_100km_by_band` need every point of the trip, which would be
 slow to work out at every query for a page of trips. They are worked out once, when the trip ends (`ShareAnalysis`),
