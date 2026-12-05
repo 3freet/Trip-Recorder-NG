@@ -112,6 +112,32 @@ final class TripAnalysis {
         return out;
     }
 
+    /**
+     * Total climb and descent in metres, {climb, descent}, from the smoothed altitude ({@link #altitude}),
+     * changes under 3 m ignored. Null without altitude.
+     */
+    static double[] climbDescent(double[] alt) {
+        double up = 0, down = 0;
+        boolean have = false;
+        double ref = Double.NaN;
+        for (double v : alt) {
+            if (Double.isNaN(v)) continue;
+            have = true;
+            if (Double.isNaN(ref)) {
+                ref = v;
+                continue;
+            }
+            if (v - ref >= 3) {
+                up += v - ref;
+                ref = v;
+            } else if (ref - v >= 3) {
+                down += ref - v;
+                ref = v;
+            }
+        }
+        return have ? new double[]{up, down} : null;
+    }
+
     /** Seconds spent above a speed, from the recorded points (gaps over 15 s are not counted). */
     static double secondsAbove(List<double[]> pts, double kmh) {
         double sec = 0;

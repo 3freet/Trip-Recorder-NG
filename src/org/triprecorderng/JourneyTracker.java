@@ -46,10 +46,15 @@ final class JourneyTracker {
         t.journeyLastWall = wallMs;
     }
 
+    /** Whether a journey-counter reading is enough to show instead of the speed integral (the share interface's
+     * {@code distance_source} uses the same test to say which one a trip's {@code distance_km} came from). */
+    static boolean trusted(double journeyAccKm) {
+        return !Double.isNaN(journeyAccKm) && journeyAccKm >= TRUST_KM;
+    }
+
     /** The distance to show for the trip so far. */
     static double distance(Trip t) {
-        if (!Double.isNaN(t.journeyAcc) && t.journeyAcc >= TRUST_KM) return t.journeyAcc;
-        return t.speedKm;
+        return trusted(t.journeyAcc) ? t.journeyAcc : t.speedKm;
     }
 
     /** Ratio of the counter to the speed integral for a long trip, for the new scale; NaN if the trip is too short. */

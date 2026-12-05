@@ -1,8 +1,9 @@
 package org.triprecorderng;
 
 /**
- * The parameter parsing for {@link ShareProvider}'s paths: pure logic, no Android types, so it can be checked
- * with a plain {@code javac}/{@code java} run outside the SDK as well as from the provider itself.
+ * Parameter parsing and small derived values for {@link ShareProvider}'s paths: pure logic, no Android types, so
+ * it can be checked with a plain {@code javac}/{@code java} run outside the SDK as well as from the provider and
+ * {@link TripDb} themselves.
  */
 final class ShareQuery {
     private ShareQuery() {}
@@ -37,5 +38,24 @@ final class ShareQuery {
     static String requireId(String s, String name) {
         if (s == null || s.isEmpty()) throw new IllegalArgumentException(name + ": missing");
         return s;
+    }
+
+    /** "trip_counter" when a trip's shown distance came from the car's journey counter, else "speed". */
+    static String distanceSource(double journeyAccKm) {
+        return JourneyTracker.trusted(journeyAccKm) ? "trip_counter" : "speed";
+    }
+
+    /** A speed-band array (one entry per {@code TripAnalysis.BAND_NAMES}, NaN where a band has no value), joined
+     * by commas with an empty place for a NaN entry, as {@code Trip.bandKwh} and the share interface's
+     * {@code kwh_per_100km_by_band} both hold it. Null stays null (no array at all, not merely one with nothing
+     * in it). */
+    static String bandsToText(double[] bands) {
+        if (bands == null) return null;
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < bands.length; i++) {
+            if (i > 0) sb.append(',');
+            if (!Double.isNaN(bands[i])) sb.append(bands[i]);
+        }
+        return sb.toString();
     }
 }

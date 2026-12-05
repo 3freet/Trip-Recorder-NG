@@ -443,7 +443,7 @@ the same head unit.
 - Read-only: there is no way to add, change or delete anything through it.
 - The full contract (every path, parameter and column) is documented in
   [docs/share-provider.md](docs/share-provider.md).
-- Source: `ShareProvider`, `ShareQuery`, `Prefs`.
+- Source: `ShareProvider`, `ShareQuery`, `ShareAnalysis`, `Prefs`.
 
 ## Tested on the head unit (DiLink 5.1, 2026-10-04)
 - Vehicle data link: enabled from Setting, helper started over loopback ADB, `bind: ok`, recorder switched to

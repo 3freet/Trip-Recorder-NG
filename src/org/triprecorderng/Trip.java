@@ -35,6 +35,15 @@ final class Trip {
     double driveKwh = Double.NaN;
     double driveSec = Double.NaN;
 
+    // the share interface's point-based figures (see ShareAnalysis), worked out once from the trip's points when
+    // it ends; NaN/null until then, and for a trip still being recorded.
+    double secondsAbove100 = Double.NaN;
+    double climbM = Double.NaN;
+    double descentM = Double.NaN;
+    /** kWh per 100 km of each TripAnalysis.BAND_NAMES band, comma-joined (see ShareQuery.bandsToText), an empty
+     * place for a band with no value; null until worked out, or with no energy along the track. */
+    String bandKwh;
+
     int hardAccel;
     int hardBrake;
 

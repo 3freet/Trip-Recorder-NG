@@ -151,41 +151,42 @@ final class DriveSplit {
         return s;
     }
 
-    private static boolean running;
-    /** Trips already tried in this run of the app (one with no samples stays unsplit; do not look at it again). */
-    private static final java.util.Set<String> tried = new java.util.HashSet<>();
+    private static final Backfill guard = new Backfill();
 
     /**
      * Works the split out for the finished trips that have none yet (older trips, restored ones), from their stored
-     * samples. Returns how many were done. Safe to call from several places: only one run at a time.
+     * samples. Returns how many were done, or -1 if another run was already in progress (nothing done by this
+     * call, but there may be more to pick up later). Safe to call from several places.
+     *
+     * <p>Re-reads each trip (and re-checks it still needs this) inside a lock shared with {@link ShareAnalysis},
+     * so this and {@link ShareAnalysis#backfill} can never both write a trip from a snapshot that is missing the
+     * other's just-computed figures -- {@link TripDb#upsert} replaces the whole row, so that would otherwise
+     * revert whichever ran first.
      */
     static int backfill(Context ctx) {
-        synchronized (DriveSplit.class) {
-            if (running) return 0;
-            running = true;
-        }
+        if (!guard.start()) return -1;
         int done = 0;
         try {
             TripDb db = TripDb.get(ctx);
             for (Trip t : db.all()) {
                 if (!t.ended || !Double.isNaN(t.driveSec)) continue;
-                synchronized (DriveSplit.class) {
-                    if (!tried.add(t.id)) continue;
+                if (!guard.addTried(t.id)) continue;
+                synchronized (db) {
+                    Trip fresh = db.get(t.id);
+                    if (fresh == null || !Double.isNaN(fresh.driveSec)) continue;
+                    List<double[]> pts = db.points(fresh.id);
+                    if (pts.size() < 2) continue;
+                    DriveSplit s = replay(pts);
+                    s.finish();
+                    s.applyTo(fresh);
+                    db.upsert(fresh);
+                    done++;
                 }
-                List<double[]> pts = db.points(t.id);
-                if (pts.size() < 2) continue;
-                DriveSplit s = replay(pts);
-                s.finish();
-                s.applyTo(t);
-                db.upsert(t);
-                done++;
             }
         } catch (Throwable x) {
             Diag.log("drive split failed", x);
         } finally {
-            synchronized (DriveSplit.class) {
-                running = false;
-            }
+            guard.finish();
         }
         if (done > 0) Diag.log("drive split worked out for " + done + " trip(s)");
         return done;

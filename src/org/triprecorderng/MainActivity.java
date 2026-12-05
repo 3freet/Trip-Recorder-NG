@@ -285,10 +285,19 @@ public class MainActivity extends Activity {
         new Thread(new Runnable() {
             @Override public void run() {
                 List<Trip> loaded = TripDb.get(MainActivity.this).all();
-                boolean unsplit = false;
-                for (Trip t : loaded) if (t.ended && Double.isNaN(t.driveSec)) unsplit = true;
+                boolean unsplit = false, unanalyzed = false;
+                for (Trip t : loaded) {
+                    if (t.ended && Double.isNaN(t.driveSec)) unsplit = true;
+                    if (t.ended && Double.isNaN(t.secondsAbove100) && !ShareAnalysis.alreadyTried(t.id)) {
+                        unanalyzed = true;
+                    }
+                }
                 // older and restored trips get their driving/parked split worked out from their stored samples
                 if (unsplit && DriveSplit.backfill(MainActivity.this) > 0) loaded = TripDb.get(MainActivity.this).all();
+                // ...and the share interface's point-based figures worked out too
+                if (unanalyzed && ShareAnalysis.backfill(MainActivity.this) != 0) {
+                    loaded = TripDb.get(MainActivity.this).all();
+                }
                 final List<Trip> all = loaded;
                 final List<Charge> allCharges = TripDb.get(MainActivity.this).charges();
                 ui.post(new Runnable() {

@@ -171,6 +171,9 @@ public class RecorderService extends Service {
             Thread st = new Thread(() -> DriveSplit.backfill(app), "drive-split");
             st.setDaemon(true);
             st.start();
+            Thread sa = new Thread(() -> ShareAnalysis.backfill(app), "share-analysis");
+            sa.setDaemon(true);
+            sa.start();
             if (Prefs.autoBackup(this)) {
                 Thread bt = new Thread(() -> {
                     Backup.migrateOldFolders(app);
@@ -631,8 +634,14 @@ public class RecorderService extends Service {
         if (trip.distanceKm < MIN_KEEP_KM) {
             db.delete(trip.id);
             Diag.log("trip discarded (too short)");
-        } else if (Prefs.autoBackup(this)) {
-            Backup.write(this, trip);
+        } else {
+            try {
+                ShareAnalysis.compute(trip, db.points(trip.id));
+                db.upsert(trip);
+            } catch (Throwable x) {
+                Diag.log("share analysis failed", x);
+            }
+            if (Prefs.autoBackup(this)) Backup.write(this, trip);
         }
         trip = null;
         split = null;

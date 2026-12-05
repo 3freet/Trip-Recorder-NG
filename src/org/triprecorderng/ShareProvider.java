@@ -45,7 +45,7 @@ import java.util.Map;
  * <li>{@code info} &ndash; one row: {@code schema} (int), {@code app_version} (text, this build's version name),
  *     {@code trips}, {@code charges}, {@code points}, {@code charge_points}, {@code events} (int, row counts),
  *     {@code newest_update_ms} (int, the largest {@code last_update_ms} over trips and charges, 0 if there is
- *     neither), {@code recording} (0/1, whether a trip is open right now).
+ *     neither), {@code recording} (0/1, whether a trip is open right now), {@code computed_ms} (int, see below).
  * <li>{@code trips?since=<ms>&limit=<n>} &ndash; trips with {@code last_update_ms} greater than {@code since}
  *     (default 0), ordered by {@code last_update_ms} then {@code id}, at most {@code limit} rows (default 500, at
  *     most 1000). A trip still being recorded is included, and is answered again, with a later
@@ -59,7 +59,16 @@ import java.util.Map;
  *     as {@code points}.
  * <li>{@code ids} &ndash; {@code kind} ({@code "trip"} or {@code "charge"}) and {@code id}, for every trip and
  *     charge that exists; lets a reader notice one it had was deleted here.
+ * <li>{@code advice_types} &ndash; {@code code} and {@code text} (English), the tip behind each code
+ *     {@code trips.advice} can hold.
+ * <li>{@code speed_bands} &ndash; {@code index} and {@code name}, the speed bands of {@code trips.kwh_per_100km_by_band}.
  * </ul>
+ *
+ * <p>{@code info.computed_ms} is the time (ms) of the last change that can change a computed column below for a
+ * row already recorded, without that row's own {@code last_update_ms} changing: a new build's first start, a
+ * change in Setting of anything a computed column uses (an energy price, the currency), or the one-time backfill
+ * of {@code seconds_above_100} / {@code climb_m} / {@code descent_m} / {@code kwh_per_100km_by_band} on an older
+ * trip finishing. A reader that sees it change rereads the lists.
  *
  * <h3>Columns of a trip row</h3>
  * Raw, from the {@code trips} table: {@code id}, {@code start_ms}, {@code end_ms}, {@code last_update_ms},
@@ -80,7 +89,14 @@ import java.util.Map;
  * {@code hybrid_l_per_100km}, {@code charged_pct}, {@code charged_kwh} (what the engine and regeneration put
  * back into the battery while driving), {@code energy_traced} (0/1, whether the figures above came from the full
  * battery-trace replay or, not ready yet for a very fresh hybrid trip, only the counters-only estimate),
- * {@code cost_total}, {@code cost_driving}, {@code currency}.
+ * {@code cost_total}, {@code cost_driving}, {@code currency}, {@code score} ({@link Stats#score}, null under 0.5
+ * km), {@code advice} ({@link Advice#codesForTrip}, codes joined by commas, see {@code advice_types}; empty when
+ * the trip's page shows none), {@code distance_source} ({@code "trip_counter"} or {@code "speed"}, which of them
+ * {@code distance_km} came from), {@code seconds_above_100} (null under 2 points), {@code climb_m},
+ * {@code descent_m} (the Elevation chart's summary, null without altitude), {@code kwh_per_100km_by_band} (the
+ * Efficiency chart's bars, see {@code speed_bands}, numbers joined by commas with an empty place for a band with
+ * no value, null where the chart shows none). The last four need every point of the trip, so they are worked out
+ * once, when the trip ends (null until then, and for a trip still being recorded), not at every query.
  *
  * <h3>Columns of a charge row</h3>
  * Raw: {@code id}, {@code start_ms}, {@code end_ms}, {@code last_update_ms}, {@code ended}, {@code soc_start_pct},
@@ -115,7 +131,7 @@ public final class ShareProvider extends ContentProvider {
     static final int MAX_LIMIT_OTHER = 1000;
 
     private static final int INFO = 1, TRIPS = 2, CHARGES = 3, POINTS = 4, EVENTS = 5, EVENT_TYPES = 6,
-            CHARGE_POINTS = 7, IDS = 8;
+            CHARGE_POINTS = 7, IDS = 8, ADVICE_TYPES = 9, SPEED_BANDS = 10;
 
     private static final UriMatcher MATCHER = new UriMatcher(UriMatcher.NO_MATCH);
 
@@ -128,9 +144,15 @@ public final class ShareProvider extends ContentProvider {
         MATCHER.addURI(AUTHORITY, "event_types", EVENT_TYPES);
         MATCHER.addURI(AUTHORITY, "charge_points", CHARGE_POINTS);
         MATCHER.addURI(AUTHORITY, "ids", IDS);
+        MATCHER.addURI(AUTHORITY, "advice_types", ADVICE_TYPES);
+        MATCHER.addURI(AUTHORITY, "speed_bands", SPEED_BANDS);
     }
 
     @Override public boolean onCreate() {
+        // a shell query can cold-start this provider on its own, before RecorderService or MainActivity has run
+        // in this process; without this, Diag.log below would silently skip the file (Diag.file still null)
+        Context c = getContext();
+        if (c != null) Diag.init(c);
         return true;
     }
 
@@ -152,6 +174,8 @@ public final class ShareProvider extends ContentProvider {
             case EVENT_TYPES: return eventTypes();
             case CHARGE_POINTS: return chargePoints(uri);
             case IDS: return ids();
+            case ADVICE_TYPES: return adviceTypes();
+            case SPEED_BANDS: return speedBands();
             default: return null;
         }
     }
@@ -210,9 +234,10 @@ public final class ShareProvider extends ContentProvider {
             version = "";
         }
         MatrixCursor c = new MatrixCursor(new String[]{"schema", "app_version", "trips", "charges", "points",
-                "charge_points", "events", "newest_update_ms", "recording"}, 1);
+                "charge_points", "events", "newest_update_ms", "recording", "computed_ms"}, 1);
         c.addRow(new Object[]{SCHEMA, version, db.tripCount(), db.chargeCount(), db.pointCount(),
-                db.chargePointCount(), db.eventCount(), db.newestUpdateMs(), db.lastOpen() != null ? 1 : 0});
+                db.chargePointCount(), db.eventCount(), db.newestUpdateMs(), db.lastOpen() != null ? 1 : 0,
+                Prefs.computedMs(ctx())});
         return c;
     }
 
@@ -228,7 +253,11 @@ public final class ShareProvider extends ContentProvider {
             "drive_energy_kwh", "parked_energy_kwh", "kwh_per_100km", "whole_kwh_per_100km", "fuel_l",
             "fuel_per_100km", "ev_km", "hev_km", "soc_used_pct", "hybrid", "electric_kwh_per_100km",
             "hybrid_l_per_100km", "charged_pct", "charged_kwh", "energy_traced", "cost_total", "cost_driving",
-            "currency"};
+            "currency",
+            // computed, worked out here from the same stored data a reader would otherwise have to copy the
+            // app's rules to get
+            "score", "advice", "distance_source", "seconds_above_100", "climb_m", "descent_m",
+            "kwh_per_100km_by_band"};
 
     private Cursor trips(Uri uri) {
         long since = ShareQuery.parseSince(uri.getQueryParameter("since"));
@@ -250,7 +279,10 @@ public final class ShareProvider extends ContentProvider {
                     num(t.wholeEnergyPer100Km()), num(t.fuelUsed()), num(t.fuelPer100Km()), num(t.evKm()),
                     num(t.hevKm()), num(t.socUsed()), e.hybrid ? 1 : 0, num(e.electricKwhPer100),
                     num(e.hybridLPer100), num(e.chargedPct), num(e.chargedKwh), e.traced ? 1 : 0,
-                    num(Cost.total(t, ctx)), num(Cost.driving(t, ctx)), currency});
+                    num(Cost.total(t, ctx)), num(Cost.driving(t, ctx)), currency,
+                    num(Stats.score(t)), String.join(",", Advice.codesForTrip(t)),
+                    ShareQuery.distanceSource(t.journeyAcc), num(t.secondsAbove100), num(t.climbM),
+                    num(t.descentM), t.bandKwh});
         }
         return c;
     }
@@ -338,6 +370,20 @@ public final class ShareProvider extends ContentProvider {
         List<String[]> rows = TripDb.get(ctx()).ids();
         MatrixCursor c = new MatrixCursor(new String[]{"kind", "id"}, rows.size());
         for (String[] r : rows) c.addRow(new Object[]{r[0], r[1]});
+        return c;
+    }
+
+    // ---- advice types, speed bands -----------------------------------------------------------------------------
+    private Cursor adviceTypes() {
+        MatrixCursor c = new MatrixCursor(new String[]{"code", "text"}, Advice.CODES.length);
+        for (String code : Advice.CODES) c.addRow(new Object[]{code, Advice.english(code)});
+        return c;
+    }
+
+    private Cursor speedBands() {
+        String[] names = TripAnalysis.BAND_NAMES;
+        MatrixCursor c = new MatrixCursor(new String[]{"index", "name"}, names.length);
+        for (int i = 0; i < names.length; i++) c.addRow(new Object[]{i, names[i]});
         return c;
     }
 

@@ -12,7 +12,7 @@ import java.util.List;
 /** Local SQLite storage: one row per trip plus an optional GPS track per trip. */
 final class TripDb extends SQLiteOpenHelper {
     private static final String NAME = "trips.db";
-    private static final int VERSION = 7;
+    private static final int VERSION = 8;
 
     private static TripDb instance;
     private final Context appCtx;
@@ -35,7 +35,8 @@ final class TripDb extends SQLiteOpenHelper {
                 + "elec_start REAL, elec_end REAL, hard_accel INTEGER, hard_brake INTEGER,"
                 + "start_lat REAL, start_lon REAL, end_lat REAL, end_lon REAL,"
                 + "fuel_start REAL, fuel_end REAL, ev_start REAL, ev_end REAL, hev_start REAL, hev_end REAL,"
-                + "speed_km REAL, journey_acc REAL, journey_last REAL, drive_kwh REAL, drive_s REAL)");
+                + "speed_km REAL, journey_acc REAL, journey_last REAL, drive_kwh REAL, drive_s REAL,"
+                + "seconds_above_100 REAL, climb_m REAL, descent_m REAL, band_kwh TEXT)");
         db.execSQL("CREATE TABLE points ("
                 + "trip_id TEXT, ts INTEGER, lat REAL, lon REAL, alt REAL, gps_speed REAL,"
                 + "car_speed REAL, bearing REAL, soc REAL, elec REAL)");
@@ -95,6 +96,31 @@ final class TripDb extends SQLiteOpenHelper {
                 db.execSQL("ALTER TABLE trips ADD COLUMN " + col + " REAL");
             }
         }
+        if (oldV < 8) {
+            // v8: the share interface's point-based figures (seconds above 100 km/h, climb/descent, kWh per
+            // 100 km by speed band), worked out once from the trip's points (see ShareAnalysis). Guarded: a
+            // build switched away from and back (Setting > Advanced > Update channel) can reach this with the
+            // columns already there, since onDowngrade leaves them in place but the framework still lowers
+            // the stored version number.
+            addColumnIfMissing(db, "trips", "seconds_above_100", "REAL");
+            addColumnIfMissing(db, "trips", "climb_m", "REAL");
+            addColumnIfMissing(db, "trips", "descent_m", "REAL");
+            addColumnIfMissing(db, "trips", "band_kwh", "TEXT");
+        }
+    }
+
+    /** Adds a column, doing nothing if the table already has it. */
+    private static void addColumnIfMissing(SQLiteDatabase db, String table, String column, String type) {
+        Cursor c = db.rawQuery("PRAGMA table_info(" + table + ")", null);
+        try {
+            int nameCol = c.getColumnIndexOrThrow("name");
+            while (c.moveToNext()) {
+                if (column.equals(c.getString(nameCol))) return;
+            }
+        } finally {
+            c.close();
+        }
+        db.execSQL("ALTER TABLE " + table + " ADD COLUMN " + column + " " + type);
     }
 
     private static void put(ContentValues cv, String key, double v) {
@@ -140,6 +166,10 @@ final class TripDb extends SQLiteOpenHelper {
         put(cv, "journey_last", t.journeyLast);
         put(cv, "drive_kwh", t.driveKwh);
         put(cv, "drive_s", t.driveSec);
+        put(cv, "seconds_above_100", t.secondsAbove100);
+        put(cv, "climb_m", t.climbM);
+        put(cv, "descent_m", t.descentM);
+        if (t.bandKwh == null) cv.putNull("band_kwh"); else cv.put("band_kwh", t.bandKwh);
         getWritableDatabase().insertWithOnConflict("trips", null, cv,
                 SQLiteDatabase.CONFLICT_REPLACE);
     }
@@ -204,13 +234,18 @@ final class TripDb extends SQLiteOpenHelper {
         t.journeyLast = dbl(c, 30);
         t.driveKwh = dbl(c, 31);
         t.driveSec = dbl(c, 32);
+        t.secondsAbove100 = dbl(c, 33);
+        t.climbM = dbl(c, 34);
+        t.descentM = dbl(c, 35);
+        t.bandKwh = c.getString(36);
         return t;
     }
 
     private static final String COLS = "id,start_ms,end_ms,last_update_ms,ended,mode,distance_km,"
             + "odo_start,odo_end,moving_s,idle_s,max_speed,soc_start,soc_end,elec_start,elec_end,"
             + "hard_accel,hard_brake,start_lat,start_lon,end_lat,end_lon,fuel_start,fuel_end,"
-            + "ev_start,ev_end,hev_start,hev_end,speed_km,journey_acc,journey_last,drive_kwh,drive_s";
+            + "ev_start,ev_end,hev_start,hev_end,speed_km,journey_acc,journey_last,drive_kwh,drive_s,"
+            + "seconds_above_100,climb_m,descent_m,band_kwh";
 
     synchronized List<Trip> all() {
         List<Trip> out = new ArrayList<>();
@@ -222,6 +257,18 @@ final class TripDb extends SQLiteOpenHelper {
             c.close();
         }
         return out;
+    }
+
+    /** A trip by id, or null if there is none (any more): the current, authoritative copy, for code that must
+     * not act on a snapshot that could be stale next to a concurrent writer or a concurrent delete. */
+    synchronized Trip get(String tripId) {
+        Cursor c = getReadableDatabase().rawQuery("SELECT " + COLS + " FROM trips WHERE id=?",
+                new String[]{tripId});
+        try {
+            return c.moveToFirst() ? read(c) : null;
+        } finally {
+            c.close();
+        }
     }
 
     /** The most recent trip that was never closed (service killed or car rebooted mid-trip). */

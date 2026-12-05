@@ -7,7 +7,8 @@ a local `content://` query made on the same device.
 
 This is a contract, not the database: every column here is mapped from the app's own storage inside
 `ShareProvider`, so the database is free to change without breaking a reader. The source is `ShareProvider.java`,
-`ShareQuery.java` (the parameter parsing) and the `Prefs.shareShell` switch.
+`ShareQuery.java` (the parameter parsing and a few small derived values), `ShareAnalysis.java` (the point-based
+trip figures below), and the `Prefs.shareShell` switch.
 
 ## Turning it on
 
@@ -57,6 +58,8 @@ the output) while it is off.
 | `event_types` | none | what an event's `type` means |
 | `charge_points` | `charge` (required), `after`, `limit` (same paging as `points`) | a charge's recorded points |
 | `ids` | none | `kind` (`"trip"` or `"charge"`) and `id`, for every trip and charge that exists |
+| `advice_types` | none | `code` and `text`, the English text behind each code `trips.advice` can hold |
+| `speed_bands` | none | `index` and `name`, the speed bands of `trips.kwh_per_100km_by_band`, in order |
 
 A trip or charge still being recorded is included in `trips` / `charges`, and is answered again, with a later
 `last_update_ms`, as it grows. Polling `trips`/`charges` with `since` set to the last `newest_update_ms` seen, and
@@ -72,6 +75,24 @@ already read, rather than always moving strictly forward.
 Paging uses the database's existing indexes: `points_trip` (`points` on `trip_id, ts`), `charge_points_id`
 (`charge_points` on `charge_id, ts`) and `events_trip` (`events` on `trip_id, ts`). The limits keep one answer well
 under the 2 MB Android allows between apps.
+
+`info.computed_ms` is the time (ms) of the last change that can change a computed column of `trips` or `charges`
+for a row already recorded, without that row's own `last_update_ms` changing: a new build's first start (its
+computed columns may be worked out differently from an older build's), a change in Setting of anything a computed
+column uses (an energy price, the currency), or the one-time backfill of `seconds_above_100` / `climb_m` /
+`descent_m` / `kwh_per_100km_by_band` on an older trip finishing. `since`/`newest_update_ms` polling alone would
+never notice any of these, since no row's own `last_update_ms` moves; a reader that sees `computed_ms` change
+should reread the lists (or at least the computed columns) to pick up the new values.
+
+A new build's first start is the one trigger above that does not reach every computed column: `score`,
+`advice`, `distance_source` and every computed column of `charges` are worked out fresh on every query, so a
+build with different logic for them takes effect immediately. `seconds_above_100` / `climb_m` / `descent_m` /
+`kwh_per_100km_by_band` are worked out once and kept (see the paragraph above the `trips` columns table); once a
+trip has them, a later build does not redo them, so a logic change to those four only reaches a trip that did
+not have them yet when that build first ran.
+
+`computed_ms`, `advice_types`, `speed_bands` and the new `trips` columns below only add to the contract -- nothing
+existing changed meaning or went away -- so `schema` (in `info`) stays 1.
 
 ## Left out on purpose
 
@@ -99,6 +120,7 @@ below.
 | `events` | int | Row count of the `events` table. |
 | `newest_update_ms` | int | The largest `last_update_ms` over trips and charges, 0 if there is neither. |
 | `recording` | int | 1 while a trip is open right now, else 0. |
+| `computed_ms` | int | See above. |
 
 ### `trips`
 
@@ -146,6 +168,17 @@ Computed, exactly as the trip's own pages in the app show them (`Trip`, `TripEne
 | `energy_traced` | int (0/1) | Whether the figures above came from the full battery-trace replay; while 0 (a very fresh hybrid trip), they are the counters-only estimate and may still refine. |
 | `cost_total`, `cost_driving` | real | At the prices set in Setting (or the defaults). |
 | `currency` | text | |
+| `score` | real | The trip's page ring (`Stats.score`): 100 minus 5 per hard acceleration or hard braking event. Null under 0.5 km. |
+| `advice` | text | The trip's page tips (`Advice.forTrip`), as stable codes joined by commas, most important first -- see `advice_types`. Empty where the page shows none (a trip under 2 km). |
+| `distance_source` | text | `"trip_counter"` where `distance_km` came from the car's trip counter, `"speed"` where it is the speed-integrated figure instead. |
+| `seconds_above_100` | real | Seconds spent above 100 km/h. Null under 2 recorded points. |
+| `climb_m`, `descent_m` | real | The Elevation chart's summary: total climb and descent from the smoothed altitude, changes under 3 m ignored. Null without altitude. |
+| `kwh_per_100km_by_band` | text | The Efficiency chart's bars: kWh per 100 km for each speed band, numbers joined by commas in the order of `speed_bands`, an empty place where a band has no value. Null where the chart shows none. |
+
+`seconds_above_100`, `climb_m`, `descent_m` and `kwh_per_100km_by_band` need every point of the trip, which would be
+slow to work out at every query for a page of trips. They are worked out once, when the trip ends (`ShareAnalysis`),
+and kept with it: null until then, and for a trip still being recorded. An older trip gets them worked out once in
+the background; `info.computed_ms` moves when that finishes.
 
 ### `charges`
 
@@ -217,3 +250,28 @@ Computed:
 | --- | --- | --- |
 | `kind` | text | `"trip"` or `"charge"`. |
 | `id` | text | |
+
+### `advice_types`
+
+| `code` | `text` |
+| --- | --- |
+| `acc1` | You often accelerate hard. Pressing the pedal gently and steadily makes the drive smoother and safer. |
+| `acc2` | Repeated hard acceleration wears parts faster and shortens the life of the car. Build up speed gradually. |
+| `dec1` | In busy traffic or at high speed, keep your speed in check and leave a generous gap to the car ahead. |
+| `dec2` | Braking hard again and again wears the tires and brakes and shakes the suspension and drivetrain. Keep your distance and ease off the pedal early. |
+| `speed1` | Driving fast raises the risk of a crash. Stay within the posted speed limits. |
+| `speed2` | The faster you go, the narrower your view and the less time you have to react to something unexpected ahead. Keep your speed under control. |
+| `energy1` | To use less energy: service the car regularly, avoid rush hour where you can, carry less load and keep the tires at the right pressure. |
+| `energy2` | Steady driving at a moderate speed within the limit uses the least; going much faster or much slower costs more energy. |
+| `fatigue1` | Plan breaks on long drives. If you feel tired, stop somewhere safe and rest; pushing on only adds to the tiredness and the risk of an accident. |
+| `excellent` | Great driving! Keep it up. |
+
+### `speed_bands`
+
+| `index` | `name` |
+| --- | --- |
+| 0 | `0-30` |
+| 1 | `30-60` |
+| 2 | `60-90` |
+| 3 | `90-120` |
+| 4 | `120+` |

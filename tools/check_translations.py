@@ -5,7 +5,8 @@ Keys are the English texts passed to L.t(...) and L.f(...) (string literals join
   - texts used in the code that have no entry (they would show in English),
   - entries that no code uses any more,
   - entries whose %-placeholders differ from the English text (would crash or garble at run time),
-  - L.t/L.f calls whose text is not a plain literal (they cannot be checked),
+  - L.t/L.f calls whose text is not a plain literal and not a same-file "private static final String" constant
+    holding one (those are resolved; anything else cannot be checked),
   - visible-looking literals passed to UI calls without L.t (heuristic).
 Exit code 1 when something that breaks the app is found (missing format arguments, bad placeholders).
 """
@@ -54,12 +55,59 @@ def parse_call_arg(text, pos):
             i = k + 1; continue
         return ("".join(parts), i)
 
+def mask_comments_and_strings(text):
+    """Replaces the insides of string/char literals and comments with '#' (keeping length and newlines), so a
+    naive regex scan over the result cannot match inside them (and every position still lines up with text). '#'
+    rather than a space: a \\s* right after the masked span must not read through it as more whitespace."""
+    out = list(text)
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == "/" and i + 1 < n and text[i + 1] == "/":
+            j = i
+            while j < n and text[j] != "\n":
+                out[j] = "#"; j += 1
+            i = j
+        elif c == "/" and i + 1 < n and text[i + 1] == "*":
+            j = i
+            while j < n and not (text[j] == "*" and j + 1 < n and text[j + 1] == "/"):
+                if text[j] != "\n": out[j] = "#"
+                j += 1
+            j = min(j + 2, n)
+            for k in range(i, j):
+                if text[k] != "\n": out[k] = "#"
+            i = j
+        elif c == '"' or c == "'":
+            j = i + 1
+            while j < n and text[j] != c:
+                j += 2 if text[j] == "\\" else 1
+            j = min(j + 1, n)
+            for k in range(i, j):
+                if text[k] != "\n": out[k] = "#"
+            i = j
+        else:
+            i += 1
+    return "".join(out)
+
+const_decl = re.compile(r"(?:private\s+)?static\s+final\s+String\s+(\w+)\s*=\s*")
+const_ref = re.compile(r"(\w+)\s*\)")
+
 used, dynamic = {}, []
 for f in sorted(glob.glob(os.path.join(SRC, "*.java"))):
     text = open(f, encoding="utf-8").read()
+    masked = mask_comments_and_strings(text)
+    consts = {}
+    for m in const_decl.finditer(masked):
+        val, _ = parse_call_arg(text, m.end())
+        if val is not None:
+            consts[m.group(1)] = val
     for m in re.finditer(r"\bL\.(t|f)\(", text):
         key, end = parse_call_arg(text, m.end())
         line = text.count("\n", 0, m.start()) + 1
+        if key is None and end == m.end():   # nothing but a bare identifier was ever parsed here
+            cm = const_ref.match(text, end)
+            if cm and cm.group(1) in consts:
+                key = consts[cm.group(1)]
         if key is None:
             dynamic.append((os.path.basename(f), line))
         else:

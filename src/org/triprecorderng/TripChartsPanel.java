@@ -176,26 +176,9 @@ final class TripChartsPanel extends LinearLayout {
 
     /** Total climb and descent from the smoothed altitude, ignoring changes under 3 m. */
     private String elevationSummary() {
-        double up = 0, down = 0;
-        boolean have = false;
-        double ref = Double.NaN;
-        for (double v : alt) {
-            if (Double.isNaN(v)) continue;
-            have = true;
-            if (Double.isNaN(ref)) {
-                ref = v;
-                continue;
-            }
-            if (v - ref >= 3) {
-                up += v - ref;
-                ref = v;
-            } else if (ref - v >= 3) {
-                down += ref - v;
-                ref = v;
-            }
-        }
-        if (!have) return "";
-        return L.f("Elevation (m)  -  climb %1$d m, descent %2$d m", Math.round(up), Math.round(down));
+        double[] cd = TripAnalysis.climbDescent(alt);
+        if (cd == null) return "";
+        return L.f("Elevation (m)  -  climb %1$d m, descent %2$d m", Math.round(cd[0]), Math.round(cd[1]));
     }
 
     private void showCursor(int i, double timeMs) {

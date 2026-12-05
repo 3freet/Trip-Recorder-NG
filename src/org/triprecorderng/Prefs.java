@@ -271,6 +271,37 @@ final class Prefs {
         sp(c).edit().putBoolean("share_shell", on).apply();
     }
 
+    /**
+     * The time (ms) of the last change that can change a computed column of {@link ShareProvider} for a row
+     * already recorded, without that row's own {@code last_update_ms} changing: a new build's first start, a
+     * change in Setting of anything a computed column uses (an energy price, the currency), or {@link
+     * ShareAnalysis#backfill} finishing some of its one-time work. A reader that sees it change rereads the lists.
+     */
+    static long computedMs(Context c) {
+        return sp(c).getLong("computed_ms", 0);
+    }
+
+    static void touchComputedMs(Context c) {
+        sp(c).edit().putLong("computed_ms", System.currentTimeMillis()).apply();
+    }
+
+    /** Bumps {@link #computedMs} the first time a build with this version name runs: its computed columns may be
+     * worked out differently from an older build's. Safe to call on every start. */
+    static void noteVersionForComputed(Context c) {
+        String v;
+        try {
+            v = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName;
+        } catch (Throwable t) {
+            return;
+        }
+        if (v == null) return;
+        SharedPreferences p = sp(c);
+        if (!v.equals(p.getString("computed_version", null))) {
+            p.edit().putString("computed_version", v).apply();
+            touchComputedMs(c);
+        }
+    }
+
     // ---- energy prices for the cost calculator: what the user typed, NaN if nothing (Cost applies defaults) ----
     static double elecPriceSet(Context c) {
         return price(c, "price_elec");
@@ -336,5 +367,6 @@ final class Prefs {
     static void setPrices(Context c, String elec, String fuel, String currency) {
         sp(c).edit().putString("price_elec", elec).putString("price_fuel", fuel)
                 .putString("price_currency", currency.isEmpty() ? "OMR" : currency).apply();
+        touchComputedMs(c);
     }
 }
