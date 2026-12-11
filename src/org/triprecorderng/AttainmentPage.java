@@ -70,28 +70,7 @@ final class AttainmentPage {
         add(records, Kit.IconView.STAR, Kit.ACCENT, L.t("Best drive score"), date(r.bestScore, df),
                 r.bestScore == null ? "--" : Ui.f(Stats.score(r.bestScore), "%.0f"), L.t("points"));
 
-        double fuelSum = 0;
-        double costSum = 0;
-        double hybridKm = 0;
-        double hybridFuel = 0;
-        int fuelTrips = 0;
-        boolean anyCost = false;
-        for (Trip t : trips) {
-            if (!Double.isNaN(t.fuelUsed())) {
-                fuelSum += t.fuelUsed();
-                fuelTrips++;
-            }
-            double h = t.hevKm();
-            if (Stats.burnedFuel(t) && !Double.isNaN(h) && h >= 1) {
-                hybridKm += h;
-                hybridFuel += t.fuelUsed();
-            }
-            double v = Cost.total(t, c);
-            if (!Double.isNaN(v)) {
-                costSum += v;
-                anyCost = true;
-            }
-        }
+        Stats.Totals s = Stats.totals(c, trips);
         Stats.Co2 co2 = Stats.co2Avoided(trips);
 
         LinearLayout totals = list(L.t("Total"));
@@ -100,12 +79,13 @@ final class AttainmentPage {
         add(totals, Kit.IconView.CLOCK, BLUE_TEXT, L.t("Total drive time"), cap(L.t("recorded")),
                 Kit.numUnit(Ui.duration(r.totalSec), 0.62f), "");
         add(totals, Kit.IconView.COIN, Kit.AMBER, L.t("Total cost"), cap(L.t("electricity + fuel")),
-                anyCost ? Cost.amount(c, costSum) : "--", Prefs.currency(c));
+                s.anyCost ? Cost.amount(c, s.cost) : "--", Prefs.currency(c));
         add(totals, Kit.IconView.PUMP, Kit.AMBER, L.t("Fuel used"),
-                fuelTrips > 0 ? cap(L.f("over %d trip(s)", fuelTrips)) : cap(L.t("recorded for new trips")),
-                fuelTrips > 0 ? Ui.f(fuelSum, "%.1f") : "--", L.t("L"));
+                s.fuelTrips > 0 ? cap(L.f("over %d trip(s)", s.fuelTrips)) : cap(L.t("recorded for new trips")),
+                s.fuelTrips > 0 ? Ui.f(s.fuelL, "%.1f") : "--", L.t("L"));
         add(totals, Kit.IconView.PUMP, Kit.AMBER, L.t("Fuel economy"), L.t("Hybrid driving"),
-                hybridKm >= TripEnergy.MIN_MODE_KM ? Ui.f(hybridFuel / hybridKm * 100.0, "%.1f") : "--", L.t("L/100km"));
+                s.hybridKm >= TripEnergy.MIN_MODE_KM ? Ui.f(s.hybridFuelL / s.hybridKm * 100.0, "%.1f") : "--",
+                L.t("L/100km"));
         add(totals, Kit.IconView.LEAF, Kit.ACCENT, L.t("CO2 avoided"),
                 co2.trips > 0 ? cap(L.f("about %s trees a year", Ui.f(co2.trees, "%.1f"))) : cap(L.t("needs fuel data")),
                 co2.trips > 0 ? Ui.f(co2.kg, "%.0f") : "--", L.t("kg"));
@@ -188,7 +168,7 @@ final class AttainmentPage {
         card.setPaddingRelative(dp(16), dp(16), dp(16), dp(16));
         int lv = Stats.level(r.totalKm);
         boolean top = lv + 1 >= Stats.LEVEL_KM.length;
-        double frac = top ? 1 : (r.totalKm - Stats.LEVEL_KM[lv]) / (Stats.LEVEL_KM[lv + 1] - Stats.LEVEL_KM[lv]);
+        double frac = Stats.levelFraction(r.totalKm);
 
         LinearLayout head = k.row();
         head.addView(k.t(L.t("Driving level"), Kit.CAPTION, Kit.MUTED, Kit.REGULAR), new LinearLayout.LayoutParams(0, -2, 1f));

@@ -40,6 +40,19 @@ final class ShareQuery {
         return s;
     }
 
+    /** The "offset" parameter, 0 if absent; a bad value throws. */
+    static int parseOffset(String s) {
+        if (s == null) return 0;
+        int v;
+        try {
+            v = Integer.parseInt(s);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("offset: " + s);
+        }
+        if (v < 0) throw new IllegalArgumentException("offset: " + s);
+        return v;
+    }
+
     /** "trip_counter" when a trip's shown distance came from the car's journey counter, else "speed". */
     static String distanceSource(double journeyAccKm) {
         return JourneyTracker.trusted(journeyAccKm) ? "trip_counter" : "speed";

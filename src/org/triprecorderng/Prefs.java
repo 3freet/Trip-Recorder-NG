@@ -275,7 +275,8 @@ final class Prefs {
      * The time (ms) of the last change that can change a computed column of {@link ShareProvider} for a row
      * already recorded, without that row's own {@code last_update_ms} changing: a new build's first start, a
      * change in Setting of anything a computed column uses (an energy price, the currency), or {@link
-     * ShareAnalysis#backfill} finishing some of its one-time work. A reader that sees it change rereads the lists.
+     * ShareAnalysis#backfill} or {@link DriveSplit#backfill} finishing some of its one-time work. A reader that sees
+     * it change rereads the lists.
      */
     static long computedMs(Context c) {
         return sp(c).getLong("computed_ms", 0);

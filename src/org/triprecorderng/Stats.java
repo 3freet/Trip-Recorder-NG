@@ -86,8 +86,12 @@ final class Stats {
         String[] labels;
     }
 
-    private static Calendar startOf(long ms, boolean monthly) {
-        Calendar c = Calendar.getInstance();
+    static Calendar startOf(long ms, boolean monthly) {
+        return startOf(ms, monthly, Calendar.getInstance());
+    }
+
+    /** As {@link #startOf(long, boolean)}, in {@code c}'s time zone; {@code c} is overwritten and returned. */
+    static Calendar startOf(long ms, boolean monthly, Calendar c) {
         c.setTimeInMillis(ms);
         c.set(Calendar.HOUR_OF_DAY, 0);
         c.set(Calendar.MINUTE, 0);
@@ -205,10 +209,10 @@ final class Stats {
 
     // ---- environmental contribution (stock app: CO2 reduced, trees) ----
     /** A typical petrol car: 8 L per 100 km at 2.31 kg CO2 per litre. */
-    private static final double PETROL_KG_PER_KM = 0.08 * 2.31;
-    private static final double FUEL_KG_PER_LITRE = 2.31;
+    static final double PETROL_KG_PER_KM = 0.08 * 2.31;
+    static final double FUEL_KG_PER_LITRE = 2.31;
     /** Rough emissions of grid electricity; a documented assumption, not a measurement. */
-    private static final double GRID_KG_PER_KWH = 0.40;
+    static final double GRID_KG_PER_KWH = 0.40;
     private static final double KG_PER_TREE_YEAR = 21.77;
 
     static final class Co2 {
@@ -229,6 +233,38 @@ final class Stats {
         r.kg = Math.max(0, r.kg);
         r.trees = r.kg / KG_PER_TREE_YEAR;
         return r;
+    }
+
+    // ---- the Attainment page's Total list ----
+    static final class Totals {
+        double fuelL;
+        int fuelTrips;
+        double cost;
+        boolean anyCost;
+        double hybridKm, hybridFuelL;
+    }
+
+    /** Unlike {@link #series}, a trip counts toward the hybrid figure only if it really burned fuel. */
+    static Totals totals(android.content.Context ctx, List<Trip> trips) {
+        Totals s = new Totals();
+        for (Trip t : trips) {
+            double f = t.fuelUsed();
+            if (!Double.isNaN(f)) {
+                s.fuelL += f;
+                s.fuelTrips++;
+            }
+            double h = t.hevKm();
+            if (burnedFuel(t) && !Double.isNaN(h) && h >= 1) {
+                s.hybridKm += h;
+                s.hybridFuelL += f;
+            }
+            double c = Cost.total(t, ctx);
+            if (!Double.isNaN(c)) {
+                s.cost += c;
+                s.anyCost = true;
+            }
+        }
+        return s;
     }
 
     // ---- driving level (steps by distance driven) ----
@@ -259,5 +295,11 @@ final class Stats {
         int lv = 0;
         for (int i = 0; i < LEVEL_KM.length; i++) if (totalKm >= LEVEL_KM[i]) lv = i;
         return lv;
+    }
+
+    /** How far a total distance is into its level, 0 to 1 (1 at the top level). */
+    static double levelFraction(double totalKm) {
+        int lv = level(totalKm);
+        return lv + 1 >= LEVEL_KM.length ? 1 : (totalKm - LEVEL_KM[lv]) / (LEVEL_KM[lv + 1] - LEVEL_KM[lv]);
     }
 }

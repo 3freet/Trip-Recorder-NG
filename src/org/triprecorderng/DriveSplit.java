@@ -188,7 +188,10 @@ final class DriveSplit {
         } finally {
             guard.finish();
         }
-        if (done > 0) Diag.log("drive split worked out for " + done + " trip(s)");
+        if (done > 0) {
+            Diag.log("drive split worked out for " + done + " trip(s)");
+            Prefs.touchComputedMs(ctx);
+        }
         return done;
     }
 }

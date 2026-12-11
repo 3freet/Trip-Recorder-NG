@@ -10,9 +10,13 @@ import android.net.Uri;
 import android.os.Binder;
 import android.os.Process;
 
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.TimeZone;
 
 /**
  * Read-only interface for a program running as Android's shell user (uid 2000, the user of {@code adb shell}) on
@@ -46,9 +50,13 @@ import java.util.Map;
  *     {@code trips}, {@code charges}, {@code points}, {@code charge_points}, {@code events} (int, row counts),
  *     {@code newest_update_ms} (int, the largest {@code last_update_ms} over trips and charges, 0 if there is
  *     neither), {@code recording} (0/1, whether a trip is open right now), {@code computed_ms} (int, see below),
- *     {@code cost_shown} (0/1, {@link Cost#enabled}: whether the app shows a cost at all; a reader should hide
- *     {@code cost_total} / {@code cost_driving} / {@code cost_electric} / {@code cost_fuel} / charges' {@code cost}
- *     the same way while this is 0).
+ *     {@code cost_shown} (0/1, {@link Cost#enabled}: whether the app shows a cost at all; while this is 0 a reader
+ *     should hide every cost figure in this contract: {@code cost_total} / {@code cost_driving} /
+ *     {@code cost_electric} / {@code cost_fuel}, charges' {@code cost}, {@code stats_days} / {@code stats_months}'
+ *     {@code cost} and {@code attainment}'s {@code total_cost}), {@code min_mode_km} (real,
+ *     {@link TripEnergy#MIN_MODE_KM}: the least
+ *     distance in a mode -- hybrid, electric -- for a figure over it to mean anything), {@code currency} (text,
+ *     {@link Prefs#currency}: what every cost figure in this contract is in).
  * <li>{@code trips?since=<ms>&limit=<n>} &ndash; trips with {@code last_update_ms} greater than {@code since}
  *     (default 0), ordered by {@code last_update_ms} then {@code id}, at most {@code limit} rows (default 500, at
  *     most 1000). A trip still being recorded is included, and is answered again, with a later
@@ -65,13 +73,30 @@ import java.util.Map;
  * <li>{@code advice_types} &ndash; {@code code} and {@code text} (English), the tip behind each code
  *     {@code trips.advice} can hold.
  * <li>{@code speed_bands} &ndash; {@code index} and {@code name}, the speed bands of {@code trips.kwh_per_100km_by_band}.
+ * <li>{@code stats_days?offset=<n>&limit=<n>} &ndash; one row for every calendar day that has at least one trip,
+ *     oldest first, at most {@code limit} rows (default 500, at most 1000) after skipping {@code offset}
+ *     (default 0, at most 2147483647). The Statistics page's own sums and ready figures for that day. The list is
+ *     worked out afresh at every query and {@code info} does not say how long it is: the newest rows (the ones the
+ *     Statistics page charts) come last, so read to the end; a trip deleted or restored, or a time-zone change,
+ *     between two pages shifts the rows after it, so read in one query where possible or key rows by {@code day}.
+ * <li>{@code stats_months?offset=<n>&limit=<n>} &ndash; the same, one row per calendar month.
+ * <li>{@code attainment} &ndash; the Attainment page's level, records and totals, one row per figure listed
+ *     below (not every line of the page: its "% driven electric" is not among them).
  * </ul>
  *
  * <p>{@code info.computed_ms} is the time (ms) of the last change that can change a computed column below for a
  * row already recorded, without that row's own {@code last_update_ms} changing: a new build's first start, a
- * change in Setting of anything a computed column uses (an energy price, the currency), or the one-time backfill
- * of {@code seconds_above_100} / {@code climb_m} / {@code descent_m} / {@code kwh_per_100km_by_band} on an older
- * trip finishing. A reader that sees it change rereads the lists.
+ * change in Setting of anything a computed column uses (an energy price, the currency), or a one-time backfill on
+ * older trips finishing ({@code seconds_above_100} / {@code climb_m} / {@code descent_m} /
+ * {@code kwh_per_100km_by_band}, or the driving/parked split by {@link DriveSplit}). A reader that sees it change
+ * rereads the lists.
+ *
+ * <p>{@code stats_days}, {@code stats_months} and {@code attainment} are worked out from all trips at every query,
+ * and their rows for past days change without any row of theirs saying so: when a trip is added, changes or is
+ * deleted (an older trip's deletion need not move {@code newest_update_ms}), when {@code computed_ms} moves, and
+ * when the head unit's time zone changes (every trip is placed again; nothing in {@code info} moves). Re-read them
+ * whenever {@code info.trips}, {@code newest_update_ms} or {@code computed_ms} changes and when the time zone
+ * changes, or simply on every refresh.
  *
  * <h3>Columns of a trip row</h3>
  * Raw, from the {@code trips} table: {@code id}, {@code start_ms}, {@code end_ms}, {@code last_update_ms},
@@ -126,6 +151,69 @@ import java.util.Map;
  *
  * <h3>Columns of a charge point</h3>
  * {@code ts}, {@code soc_pct}, {@code power_kw}.
+ *
+ * <h3>Columns of a {@code stats_days} / {@code stats_months} row</h3>
+ * {@code day} (text, {@code "YYYY-MM-DD"}) or {@code month} (text, {@code "YYYY-MM"}), {@code start_ms} (int, ms:
+ * that day's or month's local midnight / first day). Sums over the trips that started in it, with the same
+ * per-trip conditions {@link Stats#series} uses where it adds the same thing up: {@code trips},
+ * {@code distance_km}, {@code drive_s} (the sum of {@code trips.driving_s}, not of {@code trips.drive_s}: a trip
+ * whose driving/parked split is not known yet counts its whole duration), {@code energy_kwh} / {@code energy_km}
+ * (the sum of {@code trips.drive_energy_kwh}, not {@code trips.energy_kwh}, and of the distance, over the trips
+ * of at least 0.5 km that have one), {@code electric_kwh} / {@code electric_km} (the same, over the trips
+ * {@link Stats#electricOnly} counts as electric), {@code score_sum} / {@code scored}, {@code cost} /
+ * {@code cost_trips}, {@code fuel_l} / {@code fuel_trips}, {@code hybrid_fuel_l} / {@code hybrid_km},
+ * {@code co2_kg} / {@code co2_trips} (as {@link Stats#co2Avoided}, but not clamped to 0 here -- see below). Then
+ * the ready figures {@link Stats#series} itself gives for the period, null where it shows nothing:
+ * {@code kwh_per_100km}, {@code electric_kwh_per_100km} (not an aggregate of {@code trips.electric_kwh_per_100km}),
+ * {@code score_avg}, {@code l_per_100km_hybrid}.
+ *
+ * <p>Every ready figure is the sum of its numerator over the sum of its denominator (e.g. {@code kwh_per_100km}
+ * = {@code energy_kwh / energy_km * 100}; {@code l_per_100km_hybrid} needs {@code hybrid_km} to be at least
+ * {@code info.min_mode_km}), so adding up a range of days' sums and dividing gives what {@code series} would show
+ * for that whole range. {@code co2_kg} is likewise left unclamped per day/month so that it can be summed over a
+ * range first; only the sum over the whole range a reader cares about should then be floored at 0, matching
+ * {@link Stats#co2Avoided}'s own total. The Statistics page's side card is not this: over the bars it shows,
+ * leaving out those at 0 or below, it gives the total (distance, trips, cost, fuel) or the lowest (the other
+ * charts), the plain average of the bars, and the highest.
+ *
+ * <p>Where a daylight-saving change falls at local midnight, the Statistics chart, for up to two weeks after it (a
+ * year on the monthly chart), starts its bars from before the change at 01:00 instead of midnight, while these
+ * rows always follow the real calendar day, so there the two can differ. On a day whose midnight happens twice,
+ * {@code start_ms} is the second one, so the trips of that day's first hour start before it: place a trip by its
+ * local date, not by comparing it with {@code start_ms}.
+ *
+ * <h3>Columns of an {@code attainment} row</h3>
+ * {@code key} (text, stable), {@code title} (text, the English title the page shows -- more than one row can
+ * share a title, where the page shows them under one heading), {@code value} (real,
+ * null where the page shows nothing), {@code unit} (text), {@code text} (text, null for most rows), {@code trip}
+ * (text, the trip id behind a record, else null), {@code at_ms} (int, that trip's {@code start_ms}, else null),
+ * {@code mode} (text, {@code "electric"} or {@code "hybrid"} as the page's prefix, else null), {@code count} (int,
+ * a row's own count where the page keeps one, else null):
+ * <ul>
+ * <li>the level: {@code level} ({@code value} the level's number from 1, {@code count} how many levels there
+ *     are, {@code text} the level's English name), {@code total_km}, {@code km_to_next_level} (null at the top
+ *     level), {@code level_fraction} (0 to 1).
+ * <li>records, each with its {@code trip} and {@code at_ms}: {@code longest_trip} (km), {@code longest_drive}
+ *     (s: the trip with the longest driving time, shown -- as the page shows it -- as its whole
+ *     {@code duration_s}),
+ *     {@code top_speed} (km/h), {@code most_efficient} (kWh/100km), {@code most_efficient_electric} (kWh/100km,
+ *     {@code mode} always {@code "electric"}), {@code best_fuel_economy} (L/100km, {@code mode} always
+ *     {@code "hybrid"}), {@code best_score} (points).
+ * <li>totals: {@code total_trips}, {@code total_drive_s}, {@code total_cost} ({@code unit} the currency),
+ *     {@code fuel_used_l} ({@code count} the trips it is over), {@code fuel_economy_hybrid} (L/100km, null where
+ *     the page shows "--"; from {@link Stats#totals}, the sums the page itself shows, which are not quite
+ *     {@code stats_days}/{@code stats_months}'s {@code hybrid_fuel_l} / {@code hybrid_km} -- see the paragraph
+ *     below), {@code co2_avoided_kg} ({@code count} the trips it is over), {@code co2_trees_per_year}
+ *     ({@code count} null: the same trips as {@code co2_avoided_kg}'s; the page shows both on the one row).
+ * </ul>
+ *
+ * <p>{@code fuel_economy_hybrid} and {@code stats_days}/{@code stats_months}'s {@code hybrid_fuel_l} /
+ * {@code hybrid_km} look like the same idea but are not quite: {@link Stats#series} counts a trip toward them
+ * once it has a fuel reading and at least 1 km in hybrid mode, fuel included even where it is 0; the Attainment
+ * page's own total ({@link Stats#totals}) additionally requires the fuel burned to be a real, non-zero amount
+ * ({@link Stats#burnedFuel}). Both then need {@code info.min_mode_km} of hybrid distance in all before showing a
+ * figure. This is the pages' own choice, not a difference this contract introduces; both are shared exactly as
+ * each page works them out.
  */
 public final class ShareProvider extends ContentProvider {
     static final String AUTHORITY = "org.triprecorderng.share";
@@ -136,7 +224,8 @@ public final class ShareProvider extends ContentProvider {
     static final int MAX_LIMIT_OTHER = 1000;
 
     private static final int INFO = 1, TRIPS = 2, CHARGES = 3, POINTS = 4, EVENTS = 5, EVENT_TYPES = 6,
-            CHARGE_POINTS = 7, IDS = 8, ADVICE_TYPES = 9, SPEED_BANDS = 10;
+            CHARGE_POINTS = 7, IDS = 8, ADVICE_TYPES = 9, SPEED_BANDS = 10, STATS_DAYS = 11, STATS_MONTHS = 12,
+            ATTAINMENT = 13;
 
     private static final UriMatcher MATCHER = new UriMatcher(UriMatcher.NO_MATCH);
 
@@ -151,6 +240,9 @@ public final class ShareProvider extends ContentProvider {
         MATCHER.addURI(AUTHORITY, "ids", IDS);
         MATCHER.addURI(AUTHORITY, "advice_types", ADVICE_TYPES);
         MATCHER.addURI(AUTHORITY, "speed_bands", SPEED_BANDS);
+        MATCHER.addURI(AUTHORITY, "stats_days", STATS_DAYS);
+        MATCHER.addURI(AUTHORITY, "stats_months", STATS_MONTHS);
+        MATCHER.addURI(AUTHORITY, "attainment", ATTAINMENT);
     }
 
     @Override public boolean onCreate() {
@@ -181,6 +273,9 @@ public final class ShareProvider extends ContentProvider {
             case IDS: return ids();
             case ADVICE_TYPES: return adviceTypes();
             case SPEED_BANDS: return speedBands();
+            case STATS_DAYS: return periods(uri, false);
+            case STATS_MONTHS: return periods(uri, true);
+            case ATTAINMENT: return attainment();
             default: return null;
         }
     }
@@ -239,10 +334,11 @@ public final class ShareProvider extends ContentProvider {
             version = "";
         }
         MatrixCursor c = new MatrixCursor(new String[]{"schema", "app_version", "trips", "charges", "points",
-                "charge_points", "events", "newest_update_ms", "recording", "computed_ms", "cost_shown"}, 1);
+                "charge_points", "events", "newest_update_ms", "recording", "computed_ms", "cost_shown",
+                "min_mode_km", "currency"}, 1);
         c.addRow(new Object[]{SCHEMA, version, db.tripCount(), db.chargeCount(), db.pointCount(),
                 db.chargePointCount(), db.eventCount(), db.newestUpdateMs(), db.lastOpen() != null ? 1 : 0,
-                Prefs.computedMs(ctx()), Cost.enabled(ctx()) ? 1 : 0});
+                Prefs.computedMs(ctx()), Cost.enabled(ctx()) ? 1 : 0, TripEnergy.MIN_MODE_KM, Prefs.currency(ctx())});
         return c;
     }
 
@@ -389,6 +485,58 @@ public final class ShareProvider extends ContentProvider {
         String[] names = TripAnalysis.BAND_NAMES;
         MatrixCursor c = new MatrixCursor(new String[]{"index", "name"}, names.length);
         for (int i = 0; i < names.length; i++) c.addRow(new Object[]{i, names[i]});
+        return c;
+    }
+
+    // ---- stats_days, stats_months ------------------------------------------------------------------------------
+    private static final String[] PERIOD_SUM_COLS = {
+            "trips", "distance_km", "drive_s", "energy_kwh", "energy_km", "electric_kwh", "electric_km",
+            "score_sum", "scored", "cost", "cost_trips", "fuel_l", "fuel_trips", "hybrid_fuel_l", "hybrid_km",
+            "co2_kg", "co2_trips",
+            // ready, exactly as Stats.series gives them
+            "kwh_per_100km", "electric_kwh_per_100km", "score_avg", "l_per_100km_hybrid"};
+
+    private static final String[] DAY_COLS = prepend("day", "start_ms", PERIOD_SUM_COLS);
+    private static final String[] MONTH_COLS = prepend("month", "start_ms", PERIOD_SUM_COLS);
+
+    private static String[] prepend(String a, String b, String[] rest) {
+        String[] out = new String[rest.length + 2];
+        out[0] = a;
+        out[1] = b;
+        System.arraycopy(rest, 0, out, 2, rest.length);
+        return out;
+    }
+
+    private Cursor periods(Uri uri, boolean monthly) {
+        int offset = ShareQuery.parseOffset(uri.getQueryParameter("offset"));
+        int limit = ShareQuery.parseLimit(uri.getQueryParameter("limit"), DEFAULT_LIMIT, MAX_LIMIT_OTHER);
+        Context ctx = ctx();
+        TimeZone tz = TimeZone.getDefault();
+        List<ShareStats.Period> all = ShareStats.periods(ctx, TripDb.get(ctx).all(), monthly, tz);
+        int from = Math.min(offset, all.size());
+        int to = Math.min(from + limit, all.size());
+        List<ShareStats.Period> page = all.subList(from, to);
+        SimpleDateFormat fmt = new SimpleDateFormat(monthly ? "yyyy-MM" : "yyyy-MM-dd", Locale.US);
+        fmt.setTimeZone(tz);
+        MatrixCursor c = new MatrixCursor(monthly ? MONTH_COLS : DAY_COLS, page.size());
+        for (ShareStats.Period p : page) {
+            c.addRow(new Object[]{fmt.format(new Date(p.startMs)), p.startMs, p.trips, p.distanceKm, p.driveS,
+                    p.energyKwh, p.energyKm, p.electricKwh, p.electricKm, p.scoreSum, p.scored, p.cost, p.costTrips,
+                    p.fuelL, p.fuelTrips, p.hybridFuelL, p.hybridKm, p.co2Kg, p.co2Trips,
+                    num(p.kwhPer100Km), num(p.electricKwhPer100Km), num(p.scoreAvg), num(p.lPer100KmHybrid)});
+        }
+        return c;
+    }
+
+    // ---- attainment ---------------------------------------------------------------------------------------------
+    private Cursor attainment() {
+        Context ctx = ctx();
+        List<ShareStats.AttainmentRow> rows = ShareStats.attainment(ctx, TripDb.get(ctx).all());
+        MatrixCursor c = new MatrixCursor(new String[]{"key", "title", "value", "unit", "text", "trip", "at_ms",
+                "mode", "count"}, rows.size());
+        for (ShareStats.AttainmentRow r : rows) {
+            c.addRow(new Object[]{r.key, r.title, num(r.value), r.unit, r.text, r.trip, r.atMs, r.mode, r.count});
+        }
         return c;
     }
 
