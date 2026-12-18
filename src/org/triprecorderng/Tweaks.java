@@ -218,6 +218,8 @@ final class Tweaks {
     /** The car can bring AVAS back on a little after it starts, so a start-up run keeps checking this long. */
     private static final int AVAS_KEEP_SECONDS = 90;
     private static final long AVAS_RETRY_MS = 30_000;
+    /** A first try that got no answer at all (seen right after the car woke) is tried again this soon. */
+    private static final long AVAS_QUICK_RETRY_MS = 5_000;
     private static final long AVAS_START_GAP_MS = 60_000;
     private static final int AVAS_MAX_TRIES = 6;
 
@@ -225,6 +227,7 @@ final class Tweaks {
     private static int avasTries;
     private static long avasLastAttemptMs;
     private static long avasStartMs;
+    private static volatile long avasRetryMs = AVAS_RETRY_MS;
 
     /**
      * Starts the AVAS tool as the shell user and prints what it did once its first attempt is done.
@@ -283,7 +286,7 @@ final class Tweaks {
             if (keepSeconds > 0) {
                 // a start-up run: only while one is waiting, a few tries, 30 s apart
                 if (!avasPending || avasTries >= AVAS_MAX_TRIES) return;
-                if (avasTries > 0 && now - avasLastAttemptMs < AVAS_RETRY_MS) return;
+                if (avasTries > 0 && now - avasLastAttemptMs < avasRetryMs) return;
                 avasTries++;
             }
             AVAS.state = Action.BUSY;
@@ -297,6 +300,10 @@ final class Tweaks {
                 try {
                     AdbLoopback.Result r = new AdbLoopback(app).runShell(avasCommand(app, keepSeconds), 30_000);
                     String word = r.status == AdbLoopback.Status.OK ? avasWord(r.output) : "";
+                    if (keepSeconds > 0) {
+                        boolean noAnswer = r.status == AdbLoopback.Status.OK && word.isEmpty();
+                        avasRetryMs = noAnswer && avasTries == 1 ? AVAS_QUICK_RETRY_MS : AVAS_RETRY_MS;
+                    }
                     if (word.equals("turned_off")) {
                         finish(AVAS, true, L.f("turned off at %s", when));
                         done = true;
