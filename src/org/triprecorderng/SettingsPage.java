@@ -55,6 +55,9 @@ final class SettingsPage {
 
         void openAutostart();
 
+        /** Switches "Start without BYD's switch" (asking first when turning it on). */
+        void toggleStarter();
+
         void showPriceDialog();
 
         void toggleBackup(boolean on);
@@ -87,6 +90,9 @@ final class SettingsPage {
     private Kit.Row linkRow;
     private Kit.SwitchView linkSwitch;
     private Kit.Row reconnectRow;
+    private Kit.Row autostartRow;
+    private Kit.Row starterRow;
+    private Kit.SwitchView starterSwitch;
 
     static View build(Context c, Host host) {
         return new SettingsPage(c, host).create();
@@ -241,21 +247,41 @@ final class SettingsPage {
                         host.requestLocation();
                     }
                 });
-        int health = Prefs.autoStartHealth(c);
-        String autoText = health == Prefs.AUTOSTART_OK
-                ? L.t("Started automatically after the last restart")
-                : health == Prefs.AUTOSTART_BLOCKED
-                ? L.t("NOT started automatically after the last restart: turn Trip Recorder NG OFF in "
-                + "'Disable background Apps'")
-                : L.t("Not confirmed yet: turn Trip Recorder NG OFF in 'Disable background Apps', then "
-                + "restart the head unit once");
-        Kit.Row autostart = action(L.t("BYD auto-start apps"), autoText, L.t("Open"), false,
+        autostartRow = action(L.t("BYD auto-start apps"), autostartText(), L.t("Open"), false,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         host.openAutostart();
                     }
                 });
-        section(into, L.t("Trip recording"), serviceRow, route, sourceRow, location, autostart);
+        starterSwitch = new Kit.SwitchView(c);
+        starterRow = toggle(L.t("Start without BYD's switch"), starterText(), starterSwitch,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        host.toggleStarter();
+                    }
+                });
+        section(into, L.t("Trip recording"), serviceRow, route, sourceRow, location, autostartRow, starterRow);
+    }
+
+    private String autostartText() {
+        int health = Prefs.autoStartHealth(c);
+        if (health == Prefs.AUTOSTART_OK) return L.t("Started automatically after the last restart");
+        if (AutoStart.working(c)) return L.t("Not needed while 'Start without BYD's switch' is on");
+        return health == Prefs.AUTOSTART_BLOCKED
+                ? L.t("NOT started automatically after the last restart: turn Trip Recorder NG OFF in "
+                + "'Disable background Apps'")
+                : L.t("Not confirmed yet: turn Trip Recorder NG OFF in 'Disable background Apps', then "
+                + "restart the head unit once");
+    }
+
+    private String starterText() {
+        if (!AutoStart.offered(c)) return L.t("Turn on the Vehicle data link first");
+        if (AutoStart.busy) return L.t("Turning on...");
+        if (!AutoStart.wanted(c)) return L.t("Off: BYD's 'Disable background Apps' switch decides whether the app "
+                + "starts by itself");
+        return AutoStart.working(c)
+                ? L.t("On: the app starts by itself after a restart, after an update and when the car is switched on")
+                : L.t("On, but not ready. Check the Vehicle data link, or switch this off and on again.");
     }
 
     private void linkSection(LinearLayout into) {
@@ -343,5 +369,9 @@ final class SettingsPage {
         linkSwitch.setOn(linkOn);
         linkRow.setDesc(HelperLauncher.statusText(c));
         reconnectRow.setVisible(linkOn);
+        autostartRow.setDesc(autostartText());
+        starterSwitch.setOn(AutoStart.wanted(c));
+        starterRow.setDesc(starterText());
+        starterRow.setEnabled(AutoStart.offered(c) && !AutoStart.busy);
     }
 }

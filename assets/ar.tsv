@@ -195,7 +195,21 @@ Simplified: 100 points, minus 5 for every hard acceleration or hard braking. It 
 What is the Vehicle data link?	ما هو رابط بيانات المركبة؟
 An optional setting (off by default). When on, the app starts a small helper through the car's network debugging so it can read BYD's own vehicle data: battery level, energy counter, odometer and ignition. Without it trips are recorded from GPS only.	إعداد اختياري (متوقف افتراضيًا). عند تفعيله يشغّل التطبيق مساعدًا صغيرًا عبر تصحيح الشبكة في السيارة ليتمكن من قراءة بيانات المركبة من BYD: مستوى البطارية وعدّاد الطاقة وعدّاد المسافة وحالة التشغيل. وبدونه تُسجَّل الرحلات من GPS فقط.
 Why does recording stop after a restart?	لماذا يتوقف التسجيل بعد إعادة التشغيل؟
-BYD blocks apps from starting by themselves. Open Setting > BYD auto-start apps and turn Trip Recorder NG OFF in 'Disable background Apps'. BYD switches it back on every time the app is installed or updated, so do this again after an update.	تمنع BYD التطبيقات من البدء تلقائيًا. افتح الإعدادات > تطبيقات التشغيل التلقائي في BYD وأوقف مفتاح Trip Recorder NG ضمن «Disable background Apps». تعيد BYD تفعيل المنع في كل مرة يُثبَّت التطبيق أو يُحدَّث، لذا كرّر ذلك بعد كل تحديث.
+Start without BYD's switch?	تفعيل «التشغيل دون مفتاح BYD»؟
+With this on, Trip Recorder NG starts by itself after a restart, after an update and when the car is switched on, even while BYD's 'Disable background Apps' is on for it.\n\nTo do that it gives itself the permission to change secure settings (through the car's network debugging) and adds itself to Android's accessibility services, with a service that only starts the recorder and reads nothing on the screen. Android may show a notice about it.\n\nYou can switch it off here at any time.	عند تفعيله يبدأ Trip Recorder NG من تلقاء نفسه بعد إعادة التشغيل وبعد التحديث وعند تشغيل السيارة، حتى لو كان «Disable background Apps» الخاص بـBYD مفعّلًا عليه.\n\nلذلك يمنح نفسه إذن تعديل الإعدادات الآمنة (عبر تصحيح الأخطاء عبر الشبكة في السيارة)، ويضيف نفسه إلى خدمات إمكانية الوصول في Android بخدمة لا تفعل سوى تشغيل المسجّل ولا تقرأ أي شيء على الشاشة. قد يعرض Android تنبيهًا بشأنها.\n\nيمكنك إيقافه من هنا في أي وقت.
+Start without BYD's switch	التشغيل دون مفتاح BYD
+Turn on the Vehicle data link first	فعّل رابط بيانات المركبة أولًا
+Turning on...	جارٍ التفعيل...
+Off: BYD's 'Disable background Apps' switch decides whether the app starts by itself	موقوف: مفتاح «Disable background Apps» من BYD هو ما يحدد هل يبدأ التطبيق تلقائيًا
+On: the app starts by itself after a restart, after an update and when the car is switched on	مفعّل: يبدأ التطبيق تلقائيًا بعد إعادة التشغيل وبعد التحديث وعند تشغيل السيارة
+On, but not ready. Check the Vehicle data link, or switch this off and on again.	مفعّل، لكنه غير جاهز. تحقّق من رابط بيانات المركبة، أو أوقف هذا الخيار ثم شغّله من جديد.
+'Start without BYD's switch' is on	فُعّل «التشغيل دون مفتاح BYD»
+'Start without BYD's switch' is off	أُوقف «التشغيل دون مفتاح BYD»
+Could not turn it on: %s	تعذّر التفعيل: %s
+Not needed while 'Start without BYD's switch' is on	لا حاجة إليه ما دام «التشغيل دون مفتاح BYD» مفعّلًا
+Or turn on 'Start without BYD's switch' in Setting, which starts the app without that switch.	أو فعّل «التشغيل دون مفتاح BYD» من الإعدادات، فيبدأ التطبيق دون الحاجة إلى ذلك المفتاح.
+The app restarts during the update. 'Start without BYD's switch' is on, so nothing else needs doing.	يُعاد تشغيل التطبيق أثناء التحديث. «التشغيل دون مفتاح BYD» مفعّل، فلا يلزم شيء آخر.
+BYD blocks apps from starting by themselves. Turn on Setting > Start without BYD's switch (it needs the Vehicle data link), or open Setting > BYD auto-start apps and turn Trip Recorder NG OFF in 'Disable background Apps'. BYD switches that back on every time the app is installed or updated, so do it again after an update.	تمنع BYD التطبيقات من البدء تلقائيًا. فعّل من الإعدادات «التشغيل دون مفتاح BYD» (يتطلب رابط بيانات المركبة)، أو افتح الإعدادات > تطبيقات التشغيل التلقائي في BYD وأوقف مفتاح Trip Recorder NG ضمن «Disable background Apps». تعيد BYD تفعيل المنع في كل مرة يُثبَّت التطبيق أو يُحدَّث، لذا كرّر ذلك بعد كل تحديث.
 Where are my files?	أين ملفاتي؟
 Export CSV and GPX from My Trips or Setting. Files go to Documents/TripRecorderNG.	يمكنك تصدير CSV وGPX من «رحلاتي» أو من الإعدادات. تُحفظ الملفات في Documents/TripRecorderNG.
 Are my trips backed up?	هل رحلاتي محفوظة احتياطيًا؟

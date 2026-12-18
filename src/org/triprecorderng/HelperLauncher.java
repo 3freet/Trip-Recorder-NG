@@ -87,6 +87,7 @@ final class HelperLauncher {
     static void disable(Context ctx) {
         final Context app = ctx.getApplicationContext();
         Prefs.setLinkEnabled(app, false);
+        AutoStart.disable(app); // "Start without BYD's switch" is only offered with the link on
         resetBackoff();
         state = State.NOT_STARTED;
         detail = L.t("turned off");
@@ -189,7 +190,7 @@ final class HelperLauncher {
         String apk = ctx.getApplicationInfo().sourceDir;
         String cmd = "P=$(pidof triprec_helper triprecng_helper); [ -n \"$P\" ] && kill -9 $P; "
                 + "(CLASSPATH=" + apk + " nohup app_process /system/bin --nice-name=triprecng_helper "
-                + "org.triprecorderng.Helper " + HelperVehicle.PORT + " " + token
+                + "org.triprecorderng.Helper " + HelperVehicle.PORT + " " + token + " " + ctx.getPackageName()
                 + " > /data/local/tmp/triprecng-helper.out 2>&1 < /dev/null &); "
                 + "sleep 2; echo pid=$(pidof triprecng_helper); head -5 /data/local/tmp/triprecng-helper.out";
         AdbLoopback.Result r = new AdbLoopback(ctx).runShell(cmd, 120_000);

@@ -2,9 +2,12 @@ package org.triprecorderng;
 
 import android.content.Context;
 import android.os.Looper;
+import android.os.SystemClock;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.PrintWriter;
 import java.net.InetAddress;
@@ -31,7 +34,9 @@ import java.util.Locale;
  * back, 1 on, 2 off, nan when unreadable).
  */
 public final class Helper {
-    static final String VERSION = "9";
+    static final String VERSION = "11";
+    /** When the app last asked for data: the recorder asks several times a second while it runs. */
+    private static volatile long lastGetMs;
     private static BydFrameworkVehicle vehicle;
     private static String bindError;
     private static String token;
@@ -62,11 +67,64 @@ public final class Helper {
             }, "helper-accept");
             t.setDaemon(true);
             t.start();
+            if (args.length > 2) startWakeWatch(args[2]);
             Looper.loop();
         } catch (Throwable e) {
             System.out.println("helper failed: " + e);
             e.printStackTrace();
         }
+    }
+
+    /**
+     * The helper outlives the car's kill of the app at ignition-off, so after a wake it starts the recorder again,
+     * when the user switched "Start without BYD's switch" on (see {@link AutoStart}).
+     */
+    private static void startWakeWatch(final String pkg) {
+        Thread w = new Thread(new Runnable() {
+            @Override public void run() {
+                WakeWatch watch = new WakeWatch();
+                while (true) {
+                    try {
+                        double power = bindError == null ? vehicle.powerLevel() : Double.NaN;
+                        if (watch.tick(SystemClock.elapsedRealtime(), SystemClock.uptimeMillis(), power)) {
+                            startRecorderIfGone(pkg);
+                        }
+                    } catch (Throwable e) {
+                        System.out.println("wake watch: " + e);
+                    }
+                    try {
+                        Thread.sleep(1_000); // so that a start follows the ignition closely
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                }
+            }
+        }, "helper-wake");
+        w.setDaemon(true);
+        w.start();
+    }
+
+    /**
+     * Asks the app to start the recorder unless it is asking for data, or the app's accessibility entry is gone: the
+     * user switched the option off, or force-stopped the app, which removes the entry.
+     */
+    static void startRecorderIfGone(String pkg) throws IOException, InterruptedException {
+        if (lastGetMs != 0 && SystemClock.elapsedRealtime() - lastGetMs < 10_000) return;
+        String list = run("settings", "get", "secure", "enabled_accessibility_services").trim();
+        if (!ServiceList.contains(list, pkg, AutoStart.SERVICE_CLASS)) return;
+        String answer = run("content", "call", "--user", "0", "--uri", "content://" + AutoStartProvider.AUTHORITY,
+                "--method", "start").trim();
+        System.out.println("after a wake: asked the app to start the recorder: " + answer);
+    }
+
+    private static String run(String... command) throws IOException, InterruptedException {
+        Process p = new ProcessBuilder(command).redirectErrorStream(true).start();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        InputStream in = p.getInputStream();
+        byte[] buf = new byte[1024];
+        for (int n = in.read(buf); n >= 0; n = in.read(buf)) out.write(buf, 0, n);
+        p.waitFor();
+        return out.toString("UTF-8");
     }
 
     private static Context systemContext() throws Exception {
@@ -108,6 +166,7 @@ public final class Helper {
             String line;
             while ((line = r.readLine()) != null) {
                 if (line.equals("get")) {
+                    lastGetMs = SystemClock.elapsedRealtime();
                     w.println(snapshot());
                 } else if (line.equals("chg")) {
                     w.println(chargeSnapshot());

@@ -21,6 +21,11 @@ final class TripEnd {
 
     enum Reason { NONE, IGNITION_OFF, IGNITION_UNREADABLE, NO_DATA, STOPPED }
 
+    /** The car's power levels that count as ignition on. */
+    static boolean ignitionOn(double power) {
+        return power == 2 || power == 3 || power == 4;
+    }
+
     /** All times are on the same clock (elapsed realtime, ms). */
     static Reason decide(boolean ignitionTrip, boolean ignitionKnown, boolean ignitionOn, long now,
                          long lastOnMs, long lastMoveMs, long lastDataMs) {

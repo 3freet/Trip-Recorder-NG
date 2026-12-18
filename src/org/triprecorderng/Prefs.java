@@ -52,21 +52,41 @@ final class Prefs {
     static final int AUTOSTART_BLOCKED = 2;
 
     /**
-     * Did the car start the app by itself after the last restart? An install or update in the current boot comes
-     * first: BYD switched its "Disable background Apps" setting back on then, so what the earlier start of this boot
-     * showed no longer counts, and nothing is confirmed until the next restart.
+     * Did the car start the app by itself after the last restart? A start through "Start without BYD's switch" this
+     * boot settles it, as that switch does not depend on BYD's. Otherwise an install or update in the current boot
+     * comes first: BYD switched its "Disable background Apps" setting back on then, so what the earlier start of this
+     * boot showed no longer counts, and nothing is confirmed until the next restart.
      */
     static int autoStartHealth(Context c) {
         SharedPreferences p = sp(c);
-        return healthFor(currentBootCount(c), p.getInt("boot_seen_v2", -2), p.getInt("update_boot", -2));
+        int starterBoot = autoStartService(c) ? p.getInt("starter_boot", -2) : -2;
+        return healthFor(currentBootCount(c), p.getInt("boot_seen_v2", -2), p.getInt("update_boot", -2), starterBoot);
     }
 
-    /** The decision itself: current boot count, the boot at which the start broadcast last arrived, the boot of the last install. */
-    static int healthFor(int boot, int broadcastBoot, int installBoot) {
+    /**
+     * The decision itself: current boot count, the boot at which the start broadcast last arrived, the boot of the
+     * last install, the boot at which "Start without BYD's switch" last started the recorder.
+     */
+    static int healthFor(int boot, int broadcastBoot, int installBoot, int starterBoot) {
         if (boot < 0) return AUTOSTART_UNKNOWN;
+        if (starterBoot == boot) return AUTOSTART_OK;
         if (installBoot == boot) return AUTOSTART_UNKNOWN;
         if (broadcastBoot == boot) return AUTOSTART_OK;
         return AUTOSTART_BLOCKED;
+    }
+
+    /** The user's choice of "Start without BYD's switch" (see {@link AutoStart}). Off by default. */
+    static boolean autoStartService(Context c) {
+        return sp(c).getBoolean("auto_start_service", false);
+    }
+
+    static void setAutoStartService(Context c, boolean on) {
+        sp(c).edit().putBoolean("auto_start_service", on).apply();
+    }
+
+    /** Called when "Start without BYD's switch" started the recorder. */
+    static void markStarterRan(Context c) {
+        sp(c).edit().putInt("starter_boot", currentBootCount(c)).apply();
     }
 
     static boolean linkConsented(Context c) {

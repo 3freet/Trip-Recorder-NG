@@ -174,6 +174,9 @@ public class RecorderService extends Service {
             Thread sa = new Thread(() -> ShareAnalysis.backfill(app), "share-analysis");
             sa.setDaemon(true);
             sa.start();
+            Thread as = new Thread(() -> AutoStart.ensure(app), "auto-start-check");
+            as.setDaemon(true);
+            as.start();
             if (Prefs.autoBackup(this)) {
                 Thread bt = new Thread(() -> {
                     Backup.migrateOldFolders(app);
@@ -302,7 +305,7 @@ public class RecorderService extends Service {
             live.power = power;
         }
         boolean ignitionKnown = !Double.isNaN(power) && power != 255;
-        boolean ignitionOn = ignitionKnown && (power == 2 || power == 3 || power == 4);
+        boolean ignitionOn = ignitionKnown && TripEnd.ignitionOn(power);
         if (ignitionOn && !ignitionWasOn) Tweaks.avasStart(this, "ignition on", false);
         if (ignitionKnown) ignitionWasOn = ignitionOn;
         boolean moving = !Double.isNaN(speed) && speed >= MOVING_KMH;

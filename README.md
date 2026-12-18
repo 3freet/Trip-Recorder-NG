@@ -45,6 +45,8 @@ The Arabic screens are mirrored right to left in the content area, with the menu
 5. Optional but recommended: switch on Setting > Vehicle data link, to get battery, energy, odometer, fuel and
    charging data (see [Vehicle data link](#vehicle-data-link-optional-off-by-default)). The app also asks about it
    when it is first opened after an install or an update, and again after a week while it is off.
+6. Optional, with the link on: Setting > **Start without BYD's switch**, so that installs and updates no longer
+   need step 4 (see [Start without BYD's switch](#start-without-byds-switch-optional-off-by-default)).
 
 ## Disclaimer
 - This is an unofficial hobby project, provided as is with no warranty (see [LICENSE](LICENSE)). You install
@@ -54,7 +56,9 @@ The Arabic screens are mirrored right to left in the content area, with the menu
   connect to BYD's cloud, the AVAS (external EV sound) switch and a modem reboot, when you press the button or turn
   on the toggle in the Tweaks tab; with **Blind-spot cameras** on it also gives itself the camera and the
   draw-over-apps permission, and, only with its cluster option, sets the car's flag for showing a window on the
-  instrument cluster while that window is up; and the app itself, when you choose Install after Check for updates (it replaces itself with a
+  instrument cluster while that window is up; with **Start without BYD's switch** on it gives itself the permission
+  to change secure settings and lists its own accessibility service in Android's settings (other apps' entries are
+  left as they are); and the app itself, when you choose Install after Check for updates (it replaces itself with a
   build downloaded from this project's GitHub releases, signed with the same key).
 - The optional **Vehicle data link** starts a small helper through the head unit's own debugging service on
   127.0.0.1 (loopback ADB), with a key the app creates itself. On the tested unit the car accepted that key
@@ -247,7 +251,9 @@ offers **Open BYD settings**. It is shown **every time the app is opened**: a ne
 after the screen was away for more than 3 seconds (a language change or a dialog is not a new opening, and the
 reminder waits 10 minutes after you went to BYD's screen from it). It is not shown while the car is
 moving, nor in the first 3 minutes after a boot (the start broadcast may not have arrived yet), and it stops by
-itself once a restart has started the app.
+itself once a restart has started the app. A start through [Start without BYD's switch](#start-without-byds-switch-optional-off-by-default)
+counts too; with that option working, the dialog only appears if a restart did not start the app. With the Vehicle
+data link on and the option off, the dialog mentions it.
 - **Don't show again** mutes it, but the reminder still comes back on every 15th opening of the app while
   auto-start is blocked (openings are counted from the moment you muted; the reminder dialog then offers **Show every
   time** to turn the mute off). Source: `MainActivity.maybeAutoStartAlert`, `Prefs.countMutedOpening`.
@@ -333,7 +339,7 @@ the APK, checks its size and SHA-256 against GitHub's digest, checks that it is 
 key as the installed one, saves a backup of the trips, and then replaces itself through the car's loopback
 debugging and starts again. So installing needs the **Vehicle data link** to be on, and the car to be parked. BYD
 resets its auto-start switch on every install, so afterwards do the same two steps as after any update (Install /
-update). The downloaded file stays in `Android/data/org.triprecorderng/files/update`. The file is streamed into the
+update), unless **Start without BYD's switch** is on. The downloaded file stays in `Android/data/org.triprecorderng/files/update`. The file is streamed into the
 installer (`cat file | pm install -r --user 0 -S size`, as `adb install` does, for the main user only, after which the app's copy in the
 second user is removed): handing `pm install` the path failed on the
 tested unit with "Failed to load asset path from fd" because the system could not read the shared-storage file.
@@ -401,7 +407,8 @@ already in user 999: `adb shell pm uninstall --user 999 org.triprecorderng`. The
 recorder from starting by itself after a restart. After each install: in the car's Setting > BYD
 auto-start apps ("Disable background Apps"), turn **Trip Recorder NG OFF** (OFF = allowed to start), then
 restart the head unit once. The app's own Setting screen shows whether the last restart started it
-automatically, and warns on This Trip when it did not.
+automatically, and warns on This Trip when it did not. With **Start without BYD's switch** on, these steps are
+not needed.
 
 ## Test hook
 `adb shell am start -n org.triprecorderng/.MainActivity --ez demo_trips true` adds 7 sample trips (one of them a
@@ -431,6 +438,27 @@ socket protected by a random token. Trips then get battery used, consumption and
   deletes the app's key. Whatever the car stored on its side (if anything) is outside the app's reach;
   "Revoke debugging authorizations" in the car's developer options, if the unit has it, clears that.
 - Source: `AdbKey`, `AdbLoopback`, `Helper`, `HelperVehicle`, `HelperLauncher`, `Prefs`.
+
+## Start without BYD's switch (optional, OFF by default)
+BYD's "Disable background Apps" switch is reset by every install or update, and while it is on the app cannot
+start by itself. **Setting > Start without BYD's switch** starts it without that switch. It is offered only while
+the Vehicle data link is on (greyed out otherwise).
+- **After a restart or an update:** an accessibility service of the app (`AutoStartService`), which Android binds
+  by itself and BYD's switch does not stop. It asks for no events and cannot read the screen; it only starts the
+  recorder. Android may show a notice about it.
+- **When the car is switched on:** the car stops apps at every ignition-off, so the Vehicle data link's helper,
+  which keeps running, asks the app to start the recorder when the ignition comes back or the unit wakes
+  (`WakeWatch`, `AutoStartProvider`; the provider answers only the shell user).
+- Switching it on asks first. The app then gives itself the permission to change secure settings
+  (`pm grant ... WRITE_SECURE_SETTINGS`, through the loopback debugging) and adds its service to
+  `enabled_accessibility_services`, leaving other apps' entries as they are. If the entry is gone (a force-stop
+  removes it), the app puts it back the next time it runs. The car's ignition-off kill leaves the service stopped
+  until the next restart or update; the app leaves it so, as the helper covers switching the car on.
+- Switching it off, or turning the Vehicle data link off, removes the entry. The permission stays until the app
+  is uninstalled.
+- It relies on how the car's system treats accessibility services and the shell user, which a software update
+  could change. BYD's switch keeps working as before.
+- Source: `AutoStart`, `AutoStartService`, `AutoStartProvider`, `WakeWatch`, `ServiceList`, `Helper`.
 
 ## Share trip data with the shell user (optional, OFF by default)
 The Setting > Backup and export > "Share trip data with the shell user" switch turns on a read-only

@@ -41,6 +41,10 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
+    <!-- only for "Start without BYD's switch" (off by default): listing the app's own accessibility service in the
+         system settings; granted once through the loopback debugging when the user switches it on -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+
     <application
         android:name=".App"
         android:supportsRtl="true"
@@ -81,6 +85,28 @@
             android:name=".RecorderService"
             android:exported="false"
             android:foregroundServiceType="location" />
+
+        <!-- "Start without BYD's switch": bound by the system, which BYD's switch does not stop. It asks for no
+             events and reads nothing on the screen -->
+        <service
+            android:name=".AutoStartService"
+            android:exported="true"
+            android:label="Trip Recorder NG"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/autostart_service" />
+        </service>
+
+        <!-- the Vehicle data link's helper (shell user) asks here to start the recorder after a wake; shell only,
+             checked in code -->
+        <provider
+            android:name=".AutoStartProvider"
+            android:authorities="org.triprecorderng.autostart"
+            android:exported="true" />
 
         <receiver
             android:name=".BootReceiver"

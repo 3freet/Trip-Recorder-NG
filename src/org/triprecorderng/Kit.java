@@ -237,6 +237,12 @@ final class Kit {
             body.setOnClickListener(l);
         }
 
+        /** A row that cannot be used yet is greyed out and ignores taps; its text still says why. */
+        void setEnabled(boolean v) {
+            view.setAlpha(v ? 1f : 0.45f);
+            body.setClickable(v);
+        }
+
         /** The thin line above this row, used for every row but the first of a card. */
         void divider() {
             view.addView(line(16), 0);

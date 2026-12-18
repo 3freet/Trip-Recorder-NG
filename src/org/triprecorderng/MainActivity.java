@@ -218,6 +218,8 @@ public class MainActivity extends Activity {
         Prefs.noteRun(this);
         int health = Prefs.autoStartHealth(this);
         if (health == Prefs.AUTOSTART_OK) return;
+        // with "Start without BYD's switch" in place, only a restart that really did not start the app matters
+        if (health == Prefs.AUTOSTART_UNKNOWN && AutoStart.working(this)) return;
         if (android.os.SystemClock.elapsedRealtime() < 180_000) return;
         double speed = RecorderService.live.speed;
         if (!Double.isNaN(speed) && speed >= 5) return;
@@ -230,6 +232,10 @@ public class MainActivity extends Activity {
         final boolean again = reminder;
         String how = L.t("Open Setting > BYD auto-start apps, find Trip Recorder NG in 'Disable background Apps' and "
                 + "turn it OFF (OFF means the app is allowed to start). Then restart the head unit once.");
+        if (AutoStart.offered(this) && !AutoStart.wanted(this)) {
+            how += "\n\n" + L.t("Or turn on 'Start without BYD's switch' in Setting, which starts the app without "
+                    + "that switch.");
+        }
         String why = health == Prefs.AUTOSTART_BLOCKED
                 ? L.t("BYD did not start Trip Recorder NG by itself after the last restart, so trips are not "
                 + "recorded until you open the app.\n\n")
@@ -786,6 +792,16 @@ public class MainActivity extends Activity {
                 MainActivity.this.openAutostart();
             }
 
+            @Override public void toggleStarter() {
+                if (AutoStart.wanted(MainActivity.this)) {
+                    AutoStart.disable(MainActivity.this);
+                    toast(L.t("'Start without BYD's switch' is off"));
+                    refreshSettingsSoon();
+                } else {
+                    confirmStarter();
+                }
+            }
+
             @Override public void showPriceDialog() {
                 MainActivity.this.showPriceDialog();
             }
@@ -942,9 +958,12 @@ public class MainActivity extends Activity {
                     + "later usually works but cannot be guaranteed if a dev build changed how trips are stored "
                     + "(your backup in Documents/TripRecorderNG stays safe)."));
         }
-        msg.append("\n\n").append(L.t("The app restarts during the update. BYD switches its auto-start setting "
-                + "back on at every install: afterwards turn Trip Recorder NG OFF in 'Disable background Apps' "
-                + "and restart the head unit once."));
+        msg.append("\n\n").append(AutoStart.wanted(this) && AutoStart.offered(this)
+                ? L.t("The app restarts during the update. 'Start without BYD's switch' is on, so nothing else needs "
+                + "doing.")
+                : L.t("The app restarts during the update. BYD switches its auto-start setting back on at every "
+                + "install: afterwards turn Trip Recorder NG OFF in 'Disable background Apps' and restart the head "
+                + "unit once."));
         Ui.show(new AlertDialog.Builder(this)
                 .setTitle(L.t("Update available"))
                 .setMessage(msg.toString())
@@ -1089,6 +1108,42 @@ public class MainActivity extends Activity {
                 if ("settings".equals(overlay)) showOverlay("settings");
             }
         }, 400);
+    }
+
+    /** The explanation and consent for "Start without BYD's switch". */
+    private void confirmStarter() {
+        Ui.show(new AlertDialog.Builder(this)
+                .setTitle(L.t("Start without BYD's switch?"))
+                .setMessage(L.t("With this on, Trip Recorder NG starts by itself after a restart, after an update and "
+                        + "when the car is switched on, even while BYD's 'Disable background Apps' is on for it.\n\n"
+                        + "To do that it gives itself the permission to change secure settings (through the car's "
+                        + "network debugging) and adds itself to Android's accessibility services, with a service that "
+                        + "only starts the recorder and reads nothing on the screen. Android may show a notice about "
+                        + "it.\n\nYou can switch it off here at any time."))
+                .setPositiveButton(L.t("Turn on"), new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        turnStarterOn();
+                    }
+                })
+                .setNegativeButton(L.t("Cancel"), null));
+    }
+
+    private void turnStarterOn() {
+        AutoStart.enable(this, new AutoStart.Done() {
+            @Override public void done(final String failure) {
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        if (failure == null) {
+                            toast(L.t("'Start without BYD's switch' is on"));
+                        } else if (!isFinishing() && !isDestroyed()) {
+                            showInfo(L.f("Could not turn it on: %s", failure));
+                        }
+                        if ("settings".equals(overlay)) showOverlay("settings");
+                    }
+                });
+            }
+        });
+        refreshSettingsSoon();
     }
 
     private void confirmEnableLink() {
