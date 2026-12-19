@@ -306,6 +306,12 @@ although the SIM is loaded, for about 2.5 minutes in a row. It uses the same 30-
 3 times in a row, at least 15 minutes apart, and starts counting again once a connection is back. Anything unclear
 (the properties cannot be read, the SIM is still loading) counts as "not stuck".
 
+**Turn off daytime running lights when parked** (off by default): the lights go off while the gearbox is in P and come
+back on as soon as it is not; switching the option off, or stopping the recorder, turns them back on. It acts only when
+the gear changes, so a change made on the car's own settings page while parked is left alone until the gear moves. The
+gear and the lights go through the helper (requests `turn` and `drl`), so it needs the Vehicle data link. Daytime
+running lights are required by law in some places: check your local rules. Source: `DaytimeLights`.
+
 **Blind-spot cameras** (off by default): while a turn signal is on, the camera on that side is shown in a window over
 the other apps, next to the car's own blind-spot window (the Image app's "Triggered by Turn Signal"), and stays for two
 seconds after the signal goes off, as the car's own does; a tap on it closes it. **Picture** chooses **Side view**, the
