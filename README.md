@@ -455,6 +455,10 @@ the Vehicle data link is on (greyed out otherwise).
 - **When the car is switched on:** the car stops apps at every ignition-off, so the Vehicle data link's helper,
   which keeps running, asks the app to start the recorder when the ignition comes back or the unit wakes
   (`WakeWatch`, `AutoStartProvider`; the provider answers only the shell user).
+- **After a force quit:** BYD's app switcher force-stops an app, which also removes its accessibility entry. The
+  helper notices that the app has gone quiet and the entry is missing, and starts the recorder again a few seconds
+  later (`QuitWatch`), so swiping the app away only closes its screen. Switch the option off if a force quit should
+  stop recording.
 - Switching it on asks first. The app then gives itself the permission to change secure settings
   (`pm grant ... WRITE_SECURE_SETTINGS`, through the loopback debugging) and adds its service to
   `enabled_accessibility_services`, leaving other apps' entries as they are. If the entry is gone (a force-stop
@@ -464,7 +468,7 @@ the Vehicle data link is on (greyed out otherwise).
   is uninstalled.
 - It relies on how the car's system treats accessibility services and the shell user, which a software update
   could change. BYD's switch keeps working as before.
-- Source: `AutoStart`, `AutoStartService`, `AutoStartProvider`, `WakeWatch`, `ServiceList`, `Helper`.
+- Source: `AutoStart`, `AutoStartService`, `AutoStartProvider`, `WakeWatch`, `QuitWatch`, `ServiceList`, `Helper`.
 
 ## Share trip data with the shell user (optional, OFF by default)
 The Setting > Backup and export > "Share trip data with the shell user" switch turns on a read-only

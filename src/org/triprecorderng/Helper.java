@@ -30,13 +30,16 @@ import java.util.Locale;
  * lamps and stalk are the two readings it comes from, see turnSnapshot; gear is the gearbox mode, 1 = P, 4 = D);
  * "proj 0", "proj 1" or "proj 2" -> "p1 state" (read, start or stop showing a head-unit window on the instrument
  * cluster; the state read back, nan when unreadable);
+ * "auto 0" or "auto 1" -> "a1 ok" (the app says whether "Start without BYD's switch" is off or on);
  * "drl 0", "drl 1" or "drl 2" -> "d1 state" (read, turn the daytime running lights on or off; the state read
  * back, 1 on, 2 off, nan when unreadable).
  */
 public final class Helper {
-    static final String VERSION = "11";
+    static final String VERSION = "12";
     /** When the app last asked for data: the recorder asks several times a second while it runs. */
     private static volatile long lastGetMs;
+    /** What the app last said about "Start without BYD's switch". */
+    private static volatile boolean autoStartOn;
     private static BydFrameworkVehicle vehicle;
     private static String bindError;
     private static String token;
@@ -67,7 +70,7 @@ public final class Helper {
             }, "helper-accept");
             t.setDaemon(true);
             t.start();
-            if (args.length > 2) startWakeWatch(args[2]);
+            if (args.length > 2) startWatch(args[2]);
             Looper.loop();
         } catch (Throwable e) {
             System.out.println("helper failed: " + e);
@@ -76,21 +79,26 @@ public final class Helper {
     }
 
     /**
-     * The helper outlives the car's kill of the app at ignition-off, so after a wake it starts the recorder again,
-     * when the user switched "Start without BYD's switch" on (see {@link AutoStart}).
+     * The helper outlives what stops the app, so with "Start without BYD's switch" on (see {@link AutoStart}) it starts
+     * the recorder again where Android would not: after a wake, as the car kills the app at ignition-off, and after a
+     * force stop from BYD's app switcher.
      */
-    private static void startWakeWatch(final String pkg) {
+    private static void startWatch(final String pkg) {
         Thread w = new Thread(new Runnable() {
             @Override public void run() {
                 WakeWatch watch = new WakeWatch();
+                QuitWatch quit = new QuitWatch();
                 while (true) {
                     try {
                         double power = bindError == null ? vehicle.powerLevel() : Double.NaN;
                         if (watch.tick(SystemClock.elapsedRealtime(), SystemClock.uptimeMillis(), power)) {
                             startRecorderIfGone(pkg);
                         }
+                        if (quit.tick(SystemClock.elapsedRealtime(), lastGetMs, autoStartOn)) {
+                            startRecorderIfForceStopped(pkg);
+                        }
                     } catch (Throwable e) {
-                        System.out.println("wake watch: " + e);
+                        System.out.println("watch: " + e);
                     }
                     try {
                         Thread.sleep(1_000); // so that a start follows the ignition closely
@@ -99,22 +107,38 @@ public final class Helper {
                     }
                 }
             }
-        }, "helper-wake");
+        }, "helper-watch");
         w.setDaemon(true);
         w.start();
     }
 
     /**
-     * Asks the app to start the recorder unless it is asking for data, or the app's accessibility entry is gone: the
-     * user switched the option off, or force-stopped the app, which removes the entry.
+     * After a wake: asks the app to start the recorder unless it is asking for data, or the app's accessibility entry is
+     * gone, as after the user switched the option off.
      */
     static void startRecorderIfGone(String pkg) throws IOException, InterruptedException {
         if (lastGetMs != 0 && SystemClock.elapsedRealtime() - lastGetMs < 10_000) return;
+        if (entryListed(pkg)) askToStart(AutoStartProvider.AFTER_WAKE);
+    }
+
+    /**
+     * The app went quiet with the option on: if its accessibility entry is gone too, it was force-stopped, and is asked
+     * to start the recorder again (it then puts the entry back). The car's ignition-off kill, a crash and an update all
+     * leave the entry.
+     */
+    static void startRecorderIfForceStopped(String pkg) throws IOException, InterruptedException {
+        if (!entryListed(pkg)) askToStart(AutoStartProvider.AFTER_FORCE_STOP);
+    }
+
+    private static boolean entryListed(String pkg) throws IOException, InterruptedException {
         String list = run("settings", "get", "secure", "enabled_accessibility_services").trim();
-        if (!ServiceList.contains(list, pkg, AutoStart.SERVICE_CLASS)) return;
+        return ServiceList.contains(list, pkg, AutoStart.SERVICE_CLASS);
+    }
+
+    private static void askToStart(String after) throws IOException, InterruptedException {
         String answer = run("content", "call", "--user", "0", "--uri", "content://" + AutoStartProvider.AUTHORITY,
-                "--method", "start").trim();
-        System.out.println("after a wake: asked the app to start the recorder: " + answer);
+                "--method", "start", "--arg", after).trim();
+        System.out.println(after + ": asked the app to start the recorder: " + answer);
     }
 
     private static String run(String... command) throws IOException, InterruptedException {
@@ -168,6 +192,11 @@ public final class Helper {
                 if (line.equals("get")) {
                     lastGetMs = SystemClock.elapsedRealtime();
                     w.println(snapshot());
+                } else if (line.equals("auto 0") || line.equals("auto 1")) {
+                    boolean on = line.equals("auto 1");
+                    if (on != autoStartOn) System.out.println("Start without BYD's switch is " + (on ? "on" : "off"));
+                    autoStartOn = on;
+                    w.println("a1 ok");
                 } else if (line.equals("chg")) {
                     w.println(chargeSnapshot());
                 } else if (line.equals("net")) {

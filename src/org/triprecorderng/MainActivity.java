@@ -1115,7 +1115,8 @@ public class MainActivity extends Activity {
         Ui.show(new AlertDialog.Builder(this)
                 .setTitle(L.t("Start without BYD's switch?"))
                 .setMessage(L.t("With this on, Trip Recorder NG starts by itself after a restart, after an update and "
-                        + "when the car is switched on, even while BYD's 'Disable background Apps' is on for it.\n\n"
+                        + "when the car is switched on, even while BYD's 'Disable background Apps' is on for it. It also "
+                        + "comes back a few seconds after being force-closed, for example from the app switcher.\n\n"
                         + "To do that it gives itself the permission to change secure settings (through the car's "
                         + "network debugging) and adds itself to Android's accessibility services, with a service that "
                         + "only starts the recorder and reads nothing on the screen. Android may show a notice about "

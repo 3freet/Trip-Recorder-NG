@@ -36,6 +36,7 @@ public class RecorderService extends Service {
     private static final long POWER_POLL_MS = 1000;
     private static final long NET_POLL_MS = 30_000;
     private static final long SLOW_POLL_MS = 5000;
+    private static final long AUTO_TELL_MS = 2000;
     private static final long SAVE_MOVING_MS = 30_000;
     private static final long SAVE_IDLE_MS = 10_000;
     private static final long POINT_MS = 3000;
@@ -112,6 +113,7 @@ public class RecorderService extends Service {
     private long lastTickMs;
     private long lastPowerPollMs;
     private long lastNetPollMs;
+    private long lastAutoTellMs;
     private long lastSlowPollMs;
     private long lastSaveMs;
     private long lastPointMs;
@@ -275,6 +277,10 @@ public class RecorderService extends Service {
         if (v instanceof HelperVehicle && now - lastNetPollMs >= NET_POLL_MS) {
             lastNetPollMs = now;
             Tweaks.noteNet(this, ((HelperVehicle) v).net());
+        }
+        if (v instanceof HelperVehicle && now - lastAutoTellMs >= AUTO_TELL_MS) {
+            lastAutoTellMs = now;
+            ((HelperVehicle) v).autoStart(AutoStart.wanted(this));
         }
         live.lastTickWall = wall;
         live.gps = gps.isStarted();

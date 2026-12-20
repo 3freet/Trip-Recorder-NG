@@ -140,6 +140,18 @@ final class HelperVehicle implements Vehicle {
         }
     }
 
+    /** Tells the helper whether "Start without BYD's switch" is on: then it brings the app back after a force stop. */
+    synchronized void autoStart(boolean on) {
+        if (socket == null) return;
+        try {
+            out.println(on ? "auto 1" : "auto 0");
+            if (in.readLine() == null) throw new IOException("helper closed the connection");
+        } catch (IOException e) {
+            error = "helper link lost (" + e.getMessage() + ")";
+            close();
+        }
+    }
+
     /** Asks the helper process to stop. */
     synchronized void requestExit() {
         if (out != null) out.println("exit");

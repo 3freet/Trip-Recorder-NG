@@ -10,11 +10,15 @@ import android.os.Bundle;
 import android.os.Process;
 
 /**
- * Where the Vehicle data link's helper asks for the recorder to be started after the head unit wakes. A call on a
- * content provider from the shell user starts the app even while BYD's switch blocks its broadcasts. Answers only the
- * shell user, and only while "Start without BYD's switch" is on. See {@link AutoStart}.
+ * Where the Vehicle data link's helper asks for the recorder to be started: after the head unit wakes, or after the app
+ * was force-stopped. A call on a content provider from the shell user starts the app even while BYD's switch blocks its
+ * broadcasts. Answers only the shell user, and only while "Start without BYD's switch" is on. See {@link AutoStart}.
  */
 public final class AutoStartProvider extends ContentProvider {
+    /** What the helper passes as the argument: why it asks. */
+    static final String AFTER_WAKE = "after a wake";
+    static final String AFTER_FORCE_STOP = "after a force stop";
+
     static final String AUTHORITY = "org.triprecorderng.autostart";
 
     @Override public boolean onCreate() {
@@ -25,7 +29,8 @@ public final class AutoStartProvider extends ContentProvider {
         if (Binder.getCallingUid() != Process.SHELL_UID) throw new SecurityException("shell only");
         Context c = getContext();
         if (!"start".equals(method) || !Prefs.isMainUser() || !AutoStart.wanted(c)) return null;
-        AutoStart.startRecorder(c, "vehicle data link helper after a wake");
+        AutoStart.startRecorder(c, "vehicle data link helper " + (AFTER_FORCE_STOP.equals(arg)
+                ? AFTER_FORCE_STOP : AFTER_WAKE));
         Bundle out = new Bundle();
         out.putBoolean("started", true);
         return out;
